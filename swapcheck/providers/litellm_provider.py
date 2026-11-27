@@ -12,6 +12,9 @@ from typing import Any
 os.environ["LITELLM_LOCAL_MODEL_COST_MAP"] = "True"
 os.environ["LITELLM_TELEMETRY"] = "False"
 
+import logging
+
+import litellm
 from litellm import acompletion
 from litellm.exceptions import (
     APIConnectionError,
@@ -40,6 +43,48 @@ RETRYABLE_ERRORS: tuple[type[BaseException], ...] = (
     APIConnectionError,
 )
 
+# LiteLLM prints a "Give Feedback / Get Help" banner on every failed attempt (including
+# ones we retry) and per-call provider warnings; errors still surface as exceptions.
+litellm.suppress_debug_info = True
+logging.getLogger("LiteLLM").setLevel(logging.ERROR)
+
+
+class _RequestPacer:
+    """Spaces request starts at least ``60 / requests_per_minute`` seconds apart.
+
+    One pacer is shared by every provider instance for the same model, because the
+    runner builds a fresh provider per scenario while the API quota is per model.
+    """
+
+    def __init__(self, requests_per_minute: float) -> None:
+        self.interval = 60.0 / requests_per_minute
+        self._next_start = 0.0
+        self._lock: asyncio.Lock | None = None
+        self._loop: asyncio.AbstractEventLoop | None = None
+
+    async def wait(self) -> None:
+        loop = asyncio.get_running_loop()
+        # The CLI runs each config under its own asyncio.run(), so rebind per loop.
+        if self._lock is None or self._loop is not loop:
+            self._lock = asyncio.Lock()
+            self._loop = loop
+        async with self._lock:
+            now = time.monotonic()
+            if self._next_start > now:
+                await asyncio.sleep(self._next_start - now)
+                now = time.monotonic()
+            self._next_start = now + self.interval
+
+
+_PACERS: dict[tuple[str, float], _RequestPacer] = {}
+
+
+def _pacer_for(model_name: str, requests_per_minute: float) -> _RequestPacer:
+    key = (model_name, requests_per_minute)
+    if key not in _PACERS:
+        _PACERS[key] = _RequestPacer(requests_per_minute)
+    return _PACERS[key]
+
 
 class LiteLLMProvider(BaseProvider):
     """Thin adapter around LiteLLM for production provider execution."""
@@ -57,6 +102,9 @@ class LiteLLMProvider(BaseProvider):
         max_retries: int = 4,
         retry_base_delay: float = 2.0,
         retry_max_delay: float = 30.0,
+        rate_limit_max_retries: int = 8,
+        rate_limit_max_delay: float = 65.0,
+        requests_per_minute: float | None = None,
         **extra_kwargs: Any,
     ) -> None:
         super().__init__(model_name=model_name, temperature=temperature)
@@ -68,6 +116,14 @@ class LiteLLMProvider(BaseProvider):
         self.max_retries = max(0, max_retries)
         self.retry_base_delay = retry_base_delay
         self.retry_max_delay = retry_max_delay
+        # Rate limits get a longer schedule: per-minute quotas need ~60s to reset.
+        self.rate_limit_max_retries = max(0, rate_limit_max_retries)
+        self.rate_limit_max_delay = rate_limit_max_delay
+        self.pacer = (
+            _pacer_for(model_name, requests_per_minute)
+            if requests_per_minute is not None and requests_per_minute > 0
+            else None
+        )
         self.extra_kwargs = extra_kwargs
 
     async def complete(
@@ -94,6 +150,8 @@ class LiteLLMProvider(BaseProvider):
 
         attempt = 0
         while True:
+            if self.pacer is not None:
+                await self.pacer.wait()
             # Latency is measured for the successful attempt only, so waiting out a rate
             # limit does not make a model look slow.
             start_time = time.perf_counter()
@@ -101,10 +159,13 @@ class LiteLLMProvider(BaseProvider):
                 result = await acompletion(**payload)
                 latency_ms = (time.perf_counter() - start_time) * 1000.0
                 break
-            except RETRYABLE_ERRORS:
-                if attempt >= self.max_retries:
+            except RETRYABLE_ERRORS as exc:
+                rate_limited = isinstance(exc, RateLimitError)
+                limit = self.rate_limit_max_retries if rate_limited else self.max_retries
+                cap = self.rate_limit_max_delay if rate_limited else self.retry_max_delay
+                if attempt >= limit:
                     raise
-                delay = min(self.retry_max_delay, self.retry_base_delay * (2**attempt))
+                delay = min(cap, self.retry_base_delay * (2**attempt))
                 await asyncio.sleep(delay * (0.75 + random.random() * 0.5))
                 attempt += 1
 

@@ -538,3 +538,39 @@ def test_api_key_pasted_into_config_is_rejected_without_echoing_it(tmp_path: Pat
     assert result.exit_code == 2
     assert "NAME of an environment variable" in result.output.replace("\n", " ")
     assert fake_key not in result.output
+
+
+def test_rate_limit_exhaustion_gives_a_friendly_resume_message(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    import litellm
+
+    from swapcheck.providers.litellm_provider import LiteLLMProvider
+
+    async def always_limited(_self: object, *_args: object, **_kwargs: object) -> None:
+        raise litellm.RateLimitError(message="quota", llm_provider="gemini", model="m")
+
+    monkeypatch.setattr(LiteLLMProvider, "complete", always_limited)
+    config = tmp_path / "limited.yaml"
+    config.write_text("provider: litellm\nname: limited\nmodel: vendor/model\n", encoding="utf-8")
+    result = runner.invoke(
+        app,
+        [
+            "run",
+            "--baseline",
+            str(config),
+            "--candidate",
+            "configs/baseline_mock.yaml",
+            "--suite",
+            "suites/booking/simple_lookup",
+            "--output-dir",
+            str(tmp_path / "run"),
+            "--cache-path",
+            str(tmp_path / "cache.db"),
+        ],
+    )
+    assert result.exit_code == 4
+    output = " ".join(result.output.split())
+    assert "rate limited" in output
+    assert "resumes where it stopped" in output
+    assert "Traceback" not in result.output

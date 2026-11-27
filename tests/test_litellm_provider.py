@@ -181,7 +181,9 @@ async def test_retries_give_up_after_max_retries() -> None:
     mocked = AsyncMock(
         side_effect=litellm.RateLimitError(message="no", llm_provider="p", model="m")
     )
-    provider = LiteLLMProvider(model_name="mock-gpt", max_retries=2, retry_base_delay=0.0)
+    provider = LiteLLMProvider(
+        model_name="mock-gpt", rate_limit_max_retries=2, retry_base_delay=0.0
+    )
     with (
         patch("swapcheck.providers.litellm_provider.acompletion", new=mocked),
         patch("swapcheck.providers.litellm_provider.asyncio.sleep", new=AsyncMock()),
@@ -205,3 +207,79 @@ async def test_authentication_errors_are_not_retried() -> None:
     ):
         await provider.complete([ChatMessage(role="user", content="hi")])
     assert mocked.await_count == 1
+
+
+@pytest.mark.asyncio
+async def test_rate_limits_get_a_longer_retry_schedule_than_other_errors() -> None:
+    import litellm
+
+    def provider() -> LiteLLMProvider:
+        return LiteLLMProvider(
+            model_name="mock-gpt",
+            max_retries=1,
+            retry_base_delay=1.0,
+            retry_max_delay=2.0,
+            rate_limit_max_retries=6,
+            rate_limit_max_delay=60.0,
+        )
+
+    rate_limited = AsyncMock(
+        side_effect=litellm.RateLimitError(message="quota", llm_provider="p", model="m")
+    )
+    with (
+        patch("swapcheck.providers.litellm_provider.acompletion", new=rate_limited),
+        patch("swapcheck.providers.litellm_provider.asyncio.sleep", new=AsyncMock()) as sleeper,
+        patch("swapcheck.providers.litellm_provider.random.random", return_value=0.5),
+        pytest.raises(litellm.RateLimitError),
+    ):
+        await provider().complete([ChatMessage(role="user", content="hi")])
+    assert rate_limited.await_count == 7  # first attempt + 6 rate-limit retries
+    delays = [call.args[0] for call in sleeper.await_args_list]
+    assert delays == [1.0, 2.0, 4.0, 8.0, 16.0, 32.0]  # capped by 60s, not by 2s
+
+    busy = AsyncMock(
+        side_effect=litellm.ServiceUnavailableError(message="busy", llm_provider="p", model="m")
+    )
+    with (
+        patch("swapcheck.providers.litellm_provider.acompletion", new=busy),
+        patch("swapcheck.providers.litellm_provider.asyncio.sleep", new=AsyncMock()),
+        pytest.raises(litellm.ServiceUnavailableError),
+    ):
+        await provider().complete([ChatMessage(role="user", content="hi")])
+    assert busy.await_count == 2  # other errors keep the short max_retries
+
+
+@pytest.mark.asyncio
+async def test_requests_per_minute_spaces_calls_across_provider_instances() -> None:
+    from swapcheck.providers import litellm_provider as module
+
+    clock = {"now": 1000.0}
+    slept: list[float] = []
+
+    async def fake_sleep(seconds: float) -> None:
+        slept.append(seconds)
+        clock["now"] += seconds
+
+    mocked = AsyncMock(return_value=MockCompletionResult())
+    module._PACERS.clear()
+    with (
+        patch.object(module.time, "monotonic", side_effect=lambda: clock["now"]),
+        patch.object(module.asyncio, "sleep", new=fake_sleep),
+        patch.object(module, "acompletion", new=mocked),
+    ):
+        # Fresh instance per call, like the runner's per-scenario provider factory.
+        for _ in range(3):
+            provider = LiteLLMProvider(model_name="paced-model", requests_per_minute=30)
+            await provider.complete([ChatMessage(role="user", content="hi")])
+    module._PACERS.clear()
+    assert mocked.await_count == 3
+    assert slept == [2.0, 2.0]  # 60s / 30 rpm between request starts
+
+
+def test_build_provider_passes_requests_per_minute() -> None:
+    config = ModelConfig(provider="litellm", name="c", model="vendor/m", requests_per_minute=12)
+    provider = build_provider(config)
+    assert isinstance(provider, LiteLLMProvider)
+    assert provider.pacer is not None
+    assert provider.pacer.interval == 5.0
+    assert "requests_per_minute" not in provider.extra_kwargs

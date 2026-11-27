@@ -41,6 +41,11 @@ class ModelConfig(BaseModel):
     cost_per_output_token: float | None = Field(
         None, ge=0.0, description="Optional manual output token cost override in USD"
     )
+    requests_per_minute: float | None = Field(
+        None,
+        gt=0.0,
+        description="Pace API calls to at most this many per minute (e.g. for free-tier quotas)",
+    )
     extra_params: dict[str, Any] = Field(
         default_factory=dict, description="Additional provider-specific parameters"
     )

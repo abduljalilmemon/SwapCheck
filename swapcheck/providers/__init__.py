@@ -48,6 +48,7 @@ def build_provider(config: ModelConfig) -> BaseProvider:
             max_tokens=config.max_tokens,
             cost_per_input_token=config.cost_per_input_token,
             cost_per_output_token=config.cost_per_output_token,
+            requests_per_minute=config.requests_per_minute,
             **extra_kwargs,
         )
     raise ValueError(f"Unsupported provider backend: {config.provider!r}")

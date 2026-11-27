@@ -28,6 +28,8 @@ dependencies = [
     "rich>=13.7.0",
     "numpy>=1.26.0",
     "litellm>=1.40.0",
+    # Newer LiteLLM releases import mcp on every tool-calling request without declaring it.
+    "mcp>=1.0.0",
 ]
 
 [project.optional-dependencies]

@@ -12,6 +12,7 @@ from pathlib import Path
 from typing import Annotated, Any
 
 import typer
+from litellm.exceptions import RateLimitError
 from rich.console import Console
 from rich.panel import Panel
 from rich.table import Table
@@ -244,16 +245,30 @@ def run(
     for role in ROLES:
         config = configs[role]
         console.print(f"Running {role} '{config.name}': {len(scenarios)} scenarios x {runs} runs")
-        trajectories = asyncio.run(
-            _run_config(
-                config=config,
-                scenarios=scenarios,
-                runs=runs,
-                concurrency=concurrency,
-                max_cost=max_cost,
-                cache=cache,
+        try:
+            trajectories = asyncio.run(
+                _run_config(
+                    config=config,
+                    scenarios=scenarios,
+                    runs=runs,
+                    concurrency=concurrency,
+                    max_cost=max_cost,
+                    cache=cache,
+                )
             )
-        )
+        except RateLimitError as exc:
+            resume = (
+                "Every response received so far is cached: run the same command again "
+                "later and it resumes where it stopped."
+                if cache is not None
+                else "Caching is off (--no-cache), so a rerun starts from scratch."
+            )
+            raise _fail(
+                f"The {role} model '{config.model}' is still rate limited after waiting and "
+                f"retrying. If this is a daily quota, wait until it resets; if it is a "
+                f"per-minute quota, set a lower requests_per_minute in the config. {resume}",
+                code=4,
+            ) from exc
         for trajectory in trajectories:
             scenario = scenario_by_id[trajectory.scenario_id]
             breakdown = scorer.score(trajectory, scenario)
