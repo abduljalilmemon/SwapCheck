@@ -548,7 +548,11 @@ def test_rate_limit_exhaustion_gives_a_friendly_resume_message(
     from swapcheck.providers.litellm_provider import LiteLLMProvider
 
     async def always_limited(_self: object, *_args: object, **_kwargs: object) -> None:
-        raise litellm.RateLimitError(message="quota", llm_provider="gemini", model="m")
+        raise litellm.RateLimitError(
+            message="Quota exceeded for GenerateRequestsPerDay url?key=AIzaSyFAKEFAKEFAKEFAKEFAKE00",
+            llm_provider="gemini",
+            model="m",
+        )
 
     monkeypatch.setattr(LiteLLMProvider, "complete", always_limited)
     config = tmp_path / "limited.yaml"
@@ -573,4 +577,6 @@ def test_rate_limit_exhaustion_gives_a_friendly_resume_message(
     output = " ".join(result.output.split())
     assert "rate limited" in output
     assert "resumes where it stopped" in output
+    assert "GenerateRequestsPerDay" in output  # the provider's reason is shown
+    assert "AIzaSyFAKE" not in output  # but never a key
     assert "Traceback" not in result.output

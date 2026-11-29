@@ -6,6 +6,7 @@ import asyncio
 import csv
 import json
 import random
+import re
 import warnings
 from datetime import UTC, datetime
 from pathlib import Path
@@ -69,6 +70,18 @@ def _resolve_path(path: str | Path) -> Path:
     if repo_candidate.exists():
         return repo_candidate
     return candidate
+
+
+_SECRET_LIKE = re.compile(
+    r"(key=)[^&\s\"']+|\b(sk-[A-Za-z0-9_-]{8,}|AIza[A-Za-z0-9_-]{20,})", re.IGNORECASE
+)
+
+
+def _provider_reason(exc: Exception, limit: int = 300) -> str:
+    """A short, key-redacted excerpt of a provider error (e.g. which quota was hit)."""
+    text = " ".join(str(exc).split())
+    text = _SECRET_LIKE.sub(lambda m: (m.group(1) or "") + "***", text)
+    return text if len(text) <= limit else text[: limit - 3] + "..."
 
 
 def _fail(message: str, code: int = 1) -> typer.Exit:
@@ -266,7 +279,8 @@ def run(
             raise _fail(
                 f"The {role} model '{config.model}' is still rate limited after waiting and "
                 f"retrying. If this is a daily quota, wait until it resets; if it is a "
-                f"per-minute quota, set a lower requests_per_minute in the config. {resume}",
+                f"per-minute quota, set a lower requests_per_minute in the config. {resume}"
+                f"\nProvider said: {_provider_reason(exc)}",
                 code=4,
             ) from exc
         for trajectory in trajectories:
