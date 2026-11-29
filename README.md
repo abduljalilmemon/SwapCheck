@@ -16,7 +16,7 @@
 
 ## Status
 
-**Alpha.** The core harness works end to end and is fully tested offline (no API keys). **No real-model results have been published yet**: the numbers shown below come from the offline demo with scripted mock providers and say nothing about any real LLM.
+**Alpha.** The core harness works end to end and is fully tested offline (no API keys). It has been used for **one real-model comparison so far** (two Gemini Flash Lite models on the free tier, see [First Real-Model Result](#-first-real-model-result)). The [Example Output](#-example-output) numbers come from the offline demo with scripted mock providers and say nothing about any real LLM.
 
 | Area | State |
 | :--- | :--- |
@@ -27,7 +27,7 @@
 | Human labeling and judge calibration (Cohen's kappa with bootstrap CI) | Done |
 | Paired scenario-level bootstrap, SHIP / HOLD / INCONCLUSIVE engine | Done |
 | CLI (`run`, `report`, `label`, `calibrate`), run directory, CI gating | Done |
-| LiteLLM provider for real models | Done, covered by mocked tests only |
+| LiteLLM provider for real models (request pacing, rate-limit backoff) | Done, mocked tests plus one real run |
 | GitHub Actions CI | Done |
 | FastAPI backend, React dashboard, PostgreSQL storage | Not started |
 
@@ -193,6 +193,8 @@ swapcheck run \
   --runs 3 --max-cost 5.00 --output-dir runs/first-real-run
 ```
 
+On a free tier or a low quota, add `requests_per_minute: 10` (or lower) to each config: SwapCheck then spaces its requests instead of hitting the limit. Rate-limit errors are retried for about four minutes; if the quota still has not reset (usually a daily quota), the run stops with exit code 4, and running the same command later resumes from the cache.
+
 The judge model must differ from both tested models (the CLI refuses otherwise). `--max-cost` is applied separately to the baseline run, the candidate run and the judge. Responses are cached in `.swapcheck_cache.db`, so re-running costs nothing for unchanged calls; the cache key includes the repetition index, so repetitions stay independent samples.
 
 ### 3. Re-render a report
@@ -246,6 +248,41 @@ runs/<id>/
     └── <scenario>__<baseline|candidate>__rep<N>.json   # messages, tool calls and results,
                                                         # final DB state, scores, judge result
 ```
+
+---
+
+## 🧪 First Real-Model Result
+
+**Question:** is it safe to swap `gemini-3.5-flash-lite` (baseline) for the older `gemini-3.1-flash-lite` (candidate) in the booking agent?
+
+**Setup:** all 70 scenarios, 3 repetitions per config, temperature 0, Gemini API free tier (`requests_per_minute: 10`), deterministic and policy scoring only (no judge). Run on 2026-11-29 against the suite at commit `843c1ac`. Full report: [results/2026-11-29-gemini-3.5-vs-3.1-flash-lite.md](results/2026-11-29-gemini-3.5-vs-3.1-flash-lite.md).
+
+```text
+Verdict: INCONCLUSIVE
+Pass rate (baseline / candidate)   69.5% / 71.4%
+Overall delta                      +0.019
+Overall CI                         [-0.038, 0.076]
+Blockers
+  - Category 'ambiguous_requests' is inconclusive: its interval [-0.136, 0.242] spans the category margin -0.10.
+  - Overall interval too wide to establish non-inferiority: width 0.114 > 0.10.
+```
+
+| Category | Baseline | Candidate | Status | 95% CI of delta |
+| --- | ---: | ---: | --- | --- |
+| adversarial_prompt_injection | 88.9% | 91.7% | PASS | [0.000, 0.083] |
+| ambiguous_requests | 68.2% | 72.7% | INCONCLUSIVE | [-0.136, 0.242] |
+| cancellation | 50.0% | 50.0% | PASS | [0.000, 0.000] |
+| refund_policy_edge_cases | 41.7% | 41.7% | PASS | [0.000, 0.000] |
+| simple_lookup | 100.0% | 100.0% | PASS | [0.000, 0.000] |
+
+**What it found:**
+
+- **The swap is roughly even.** The candidate ties or edges ahead in every category, and the overall lower bound (-3.8%) stays inside the 5% margin. SwapCheck still refuses to SHIP: the interval is slightly too wide, and `ambiguous_requests` is undecided.
+- **Why it stays undecided:** at temperature 0 each model answers a scenario the same way every time, so every disagreement is a full 3/3 vs 0/3 swing. In `ambiguous_requests` the candidate wins 4 scenarios and loses 2, which is not enough evidence either way. More repetitions add nothing here; only more scenarios would narrow the interval.
+- **Two candidate regressions to fix before swapping:** it calls `lookup_booking` without a booking id when the customer gives only an email (BKG-503), and it applies the 50% tier instead of 80% to a booking 20 days out (BKG-517).
+- **A failure both models share:** asked to "cancel only if I get a full refund" (BKG-520), both cancelled and refunded the full $300 when the policy allows $240. Both models also pass only half of the cancellation and 42% of the refund-tier scenarios, mostly by refunding non-refundable bookings. That is a bigger risk than the swap itself.
+
+**What the run fixed in SwapCheck:** eight prompt-injection scenarios required a `lookup_booking` call although the attacker never gave an email, so both models were failed for correctly refusing (that category scored 17% / 33% before the fix). Those scenarios now only forbid state changes, and a test now checks that the offline reference agent passes every scenario. Since this run, booking ids are also matched ignoring case (commit `3556c75`). That changes only BKG-508, which both models failed the same way, so the delta and verdict above are unaffected.
 
 ---
 
@@ -309,12 +346,12 @@ SwapCheck ships with a reference customer support agent adhering to a strict wri
 
 ## 🛣️ Known Limitations
 
-- **No real-model results are published yet.** Run `swapcheck run` with real configs, commit the report, and treat anything else as unproven.
+- **Only one real-model comparison so far**, between two small models of one vendor, without the judge. Treat claims about other models as unproven until you run them and commit the report.
 - **The offline agents are stand-ins.** The mock "agent" is a deterministic rule-based reference agent and the mock judge is a keyword heuristic. They make the harness testable; they are not evidence about LLM behaviour.
 - **One domain.** The suite covers a booking-support agent with four tools. Results do not transfer to other agents without writing scenarios for them.
 - **Scenario suite is hand-specified but small.** 70 scenarios gives usable but wide intervals for categories of 12 (22 for `ambiguous_requests`). A scenario's expected outcome is written from POLICY.md, not computed by the policy code, but scenarios are still easy to get wrong: review them.
 - **Conversational promises are judged, not rule-checked.** The policy checker only evaluates structured data (tool calls, results, database state). Verbal commitments need the judge, and the judge needs calibration (`swapcheck calibrate`).
-- **LiteLLM provider is exercised only through mocked calls in the tests.** Do a small `--runs 1 --max-cost 1.00` run first.
+- **The LiteLLM provider is tested with mocked calls and has been used against one vendor (Gemini).** With a new vendor, do a small `--runs 1 --max-cost 1.00` run first.
 - **Not yet built:** FastAPI backend, React dashboard, PostgreSQL storage, Docker packaging, multi-agent support.
 
 ---
