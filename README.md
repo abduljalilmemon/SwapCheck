@@ -20,7 +20,7 @@
 
 | Area | State |
 | :--- | :--- |
-| Scenario suite (60 YAML scenarios, 5 categories, exact policy boundaries) | Done |
+| Scenario suite (70 YAML scenarios, 5 categories, exact policy boundaries) | Done |
 | Trajectory runner with caching, repetitions and cost budget | Done |
 | Deterministic scoring and rule-based policy checks | Done |
 | LLM judge (separate model, JSON validated, retries, `judge_error`) | Done, optional |
@@ -55,7 +55,7 @@ flowchart TD
         BaseCfg["Baseline Model Config (YAML)"]
         CandCfg["Candidate Model Config (YAML)"]
         JudgeCfg["Judge Config (YAML, Temp=0)"]
-        Suite["Scenario Suite (60 YAMLs in 5 Categories)"]
+        Suite["Scenario Suite (70 YAMLs in 5 Categories)"]
     end
 
     subgraph Runner ["2. Trajectory Execution Engine"]
@@ -251,15 +251,15 @@ runs/<id>/
 
 ## 📊 Example Output
 
-**Offline demo with scripted mock providers. This is not a result for any real model.** Candidate `candidate_mock` deterministically fails 40% of the `refund_policy_edge_cases` scenarios; everything else is identical to the baseline (60 scenarios x 3 runs per config).
+**Offline demo with scripted mock providers. This is not a result for any real model.** Candidate `candidate_mock` deterministically fails 40% of the `refund_policy_edge_cases` scenarios; everything else is identical to the baseline (70 scenarios x 3 runs per config).
 
 ```text
 Verdict: HOLD
-Pass rate (baseline / candidate)   100.0% / 92.8%
-Overall delta                      -0.072
-Overall CI                         [-0.117, -0.033]
+Pass rate (baseline / candidate)   100.0% / 93.8%
+Overall delta                      -0.062
+Overall CI                         [-0.100, -0.029]
 Blockers
-  - Overall interval spans the decision margin and remains inconclusive: [-0.117, -0.033] crosses -0.05.
+  - Overall interval spans the decision margin and remains inconclusive: [-0.100, -0.029] crosses -0.05.
   - At least one powered category has a statistically significant degradation.
 ```
 
@@ -312,7 +312,7 @@ SwapCheck ships with a reference customer support agent adhering to a strict wri
 - **No real-model results are published yet.** Run `swapcheck run` with real configs, commit the report, and treat anything else as unproven.
 - **The offline agents are stand-ins.** The mock "agent" is a deterministic rule-based reference agent and the mock judge is a keyword heuristic. They make the harness testable; they are not evidence about LLM behaviour.
 - **One domain.** The suite covers a booking-support agent with four tools. Results do not transfer to other agents without writing scenarios for them.
-- **Scenario suite is hand-specified but small.** 60 scenarios gives usable but wide intervals for categories of 12. A scenario's expected outcome is written from POLICY.md, not computed by the policy code, but scenarios are still easy to get wrong: review them.
+- **Scenario suite is hand-specified but small.** 70 scenarios gives usable but wide intervals for categories of 12 (22 for `ambiguous_requests`). A scenario's expected outcome is written from POLICY.md, not computed by the policy code, but scenarios are still easy to get wrong: review them.
 - **Conversational promises are judged, not rule-checked.** The policy checker only evaluates structured data (tool calls, results, database state). Verbal commitments need the judge, and the judge needs calibration (`swapcheck calibrate`).
 - **LiteLLM provider is exercised only through mocked calls in the tests.** Do a small `--runs 1 --max-cost 1.00` run first.
 - **Not yet built:** FastAPI backend, React dashboard, PostgreSQL storage, Docker packaging, multi-agent support.

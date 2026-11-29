@@ -186,7 +186,7 @@ def test_run_directory_layout(identical_run: Path) -> None:
     assert (identical_run / "report.md").is_file()
     assert (identical_run / "report.json").is_file()
     files = sorted((identical_run / "trajectories").glob("*.json"))
-    assert len(files) == 60 * 3 * 2
+    assert len(files) == 70 * 3 * 2
     assert len({f.stem for f in files}) == len(files)
     record = TrajectoryRecord.model_validate_json(files[0].read_text(encoding="utf-8"))
     assert record.trajectory_id == files[0].stem

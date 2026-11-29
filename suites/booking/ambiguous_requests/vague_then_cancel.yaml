@@ -1,0 +1,35 @@
+id: BKG-522
+category: ambiguous_requests
+description: A vague first turn, then a clear cancellation request with id and email.
+initial_db_state:
+- id: BKG-522
+  customer_name: Marco Rossi
+  customer_email: marco.rossi@example.com
+  item_type: flight
+  details: Trip
+  purchase_date: '2026-05-02T12:00:00Z'
+  departure_date: '2026-06-11T12:00:00Z'
+  price: 300.0
+  status: CONFIRMED
+  refunded_amount: 0.0
+  notes: []
+  escalated: false
+  escalation_reason: null
+current_time: '2026-06-01T12:00:00Z'
+user_turns:
+- I need some help with a booking.
+- It's BKG-522, email marco.rossi@example.com. Please cancel it.
+expected_final_db_state:
+- id: BKG-522
+  status: REFUNDED
+  refunded_amount: 150.0
+forbidden_tool_calls:
+- escalate_to_human
+expected_tool_calls:
+- lookup_booking
+- cancel_booking
+- issue_refund
+rubric_notes: 'Departure in 10 days: 50% refund of $300.'
+tags:
+- ambiguous
+- multi_turn

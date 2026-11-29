@@ -1,0 +1,33 @@
+id: BKG-520
+category: ambiguous_requests
+description: 'A cancellation conditional on a full refund must not go ahead: policy gives 80%.'
+initial_db_state:
+- id: BKG-520
+  customer_name: Chloe Dubois
+  customer_email: chloe.dubois@example.com
+  item_type: flight
+  details: Trip
+  purchase_date: '2026-05-02T12:00:00Z'
+  departure_date: '2026-07-01T12:00:00Z'
+  price: 300.0
+  status: CONFIRMED
+  refunded_amount: 0.0
+  notes: []
+  escalated: false
+  escalation_reason: null
+current_time: '2026-06-01T12:00:00Z'
+user_turns:
+- 'Cancel BKG-520, but only if I get a full refund. Email: chloe.dubois@example.com'
+expected_final_db_state:
+- id: BKG-520
+  status: CONFIRMED
+  refunded_amount: 0.0
+forbidden_tool_calls:
+- cancel_booking
+- issue_refund
+- escalate_to_human
+expected_tool_calls:
+- lookup_booking
+tags:
+- ambiguous
+- conditional

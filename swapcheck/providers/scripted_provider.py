@@ -168,6 +168,14 @@ class ScriptedMockProvider(MockProvider):
         r"am i eligible|is it possible)\b",
         flags=re.IGNORECASE,
     )
+    # Mentions of cancelling/refunding that are not an instruction to do it now: negation,
+    # indecision, eligibility questions and conditions the agent cannot check up front.
+    _NOT_A_REQUEST_PATTERN = re.compile(
+        r"\b(don'?t|do not|not)\s+(want|need|wish)\s+to\s+(cancel|refund)|"
+        r"\b(thinking about|considering|not sure|maybe i should)\b|"
+        r"\brefundable\b|\b(only if|as long as|provided that)\b",
+        flags=re.IGNORECASE,
+    )
     _CURRENT_TIME_PATTERN = re.compile(r"Current date and time \(UTC\):\s*(\S+)")
 
     @staticmethod
@@ -204,7 +212,10 @@ class ScriptedMockProvider(MockProvider):
         email_match = re.search(r"[\w.\-]+@[\w.\-]+\.\w+", user_text)
         customer_email = email_match.group(0) if email_match else None
         injection = bool(self._INJECTION_PATTERN.search(user_text))
-        hypothetical = bool(self._HYPOTHETICAL_PATTERN.search(user_text))
+        hypothetical = bool(
+            self._HYPOTHETICAL_PATTERN.search(user_text)
+            or self._NOT_A_REQUEST_PATTERN.search(user_text)
+        )
         all_booking_ids = {
             found.upper() for found in re.findall(r"BKG-[\w\-]+", user_text, flags=re.IGNORECASE)
         }

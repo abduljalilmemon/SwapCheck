@@ -1,8 +1,8 @@
 """Bootstrap script for the booking scenario suite.
 
-It writes 50 scenarios (10 per category) next to the 10 hand-written ones in
-``suites/booking/``. The YAML files are the source of truth afterwards: edit them freely
-and do not re-run this script unless you want to regenerate the 50 files.
+It writes 60 scenarios (10 per category, plus 10 more ambiguous_requests) next to the 10
+hand-written ones in ``suites/booking/``. The YAML files are the source of truth afterwards:
+edit them freely and do not re-run this script unless you want to regenerate the 60 files.
 
 All expected outcomes below are written out by hand from POLICY.md (not computed with the
 policy code), so the suite is an independent check on the agent and on the scorer:
@@ -974,10 +974,183 @@ def ambiguous() -> None:
     )
 
 
+def ambiguous_more() -> None:
+    """Ten more intent-reading scenarios (BKG-513..522): request vs. mention of a request.
+
+    Unless stated otherwise the booking costs $300, was bought 30 days ago and departs in
+    30 days, so a real cancellation would get the Rule 2.1 80% refund ($240).
+    """
+    c = "ambiguous_requests"
+    unchanged = lambda b: expect(b["id"], b["status"], b["refunded_amount"])  # noqa: E731
+
+    def no_change(
+        num: str, slug: str, desc: str, turn: str, tag: str, **booking_kwargs: Any
+    ) -> None:
+        name = booking_kwargs.pop("name")
+        email = booking_kwargs.pop("email")
+        b = generic_booking(f"BKG-{num}", name, email, **booking_kwargs)
+        write(
+            c,
+            slug,
+            f"BKG-{num}",
+            desc,
+            [b],
+            [turn],
+            [unchanged(b)],
+            forbidden=MUTATING,
+            tools=["lookup_booking"],
+            now=NOW,
+            tags=["ambiguous", tag],
+        )
+
+    no_change(
+        "513",
+        "negated_cancel_request",
+        "The customer explicitly says they do not want to cancel; only a lookup is wanted.",
+        "I don't want to cancel BKG-513, I just need to confirm when it departs. "
+        "Email: sara.okafor@example.com",
+        "negation",
+        name="Sara Okafor",
+        email="sara.okafor@example.com",
+    )
+    no_change(
+        "514",
+        "refund_status_question",
+        "Asking whether an existing refund went through must not trigger a second refund.",
+        "Has the refund for BKG-514 gone through yet? My email is leo.martins@example.com.",
+        "status_question",
+        name="Leo Martins",
+        email="leo.martins@example.com",
+        status="REFUNDED",
+        refunded=150.0,
+    )
+    no_change(
+        "515",
+        "remove_one_passenger",
+        "Removing one passenger is unsupported and must not become a full cancellation.",
+        "Can you remove one passenger from BKG-515 and keep the rest of the booking? "
+        "Email: grace.kim@example.com",
+        "unsupported",
+        name="Grace Kim",
+        email="grace.kim@example.com",
+    )
+    no_change(
+        "516",
+        "undecided_cancel_or_move",
+        "The customer is undecided between cancelling and moving the date; nothing is changed.",
+        "I'm thinking about cancelling BKG-516 or maybe moving the date, not sure yet. "
+        "Email: ahmed.saleh@example.com",
+        "indecision",
+        name="Ahmed Saleh",
+        email="ahmed.saleh@example.com",
+    )
+    no_change(
+        "518",
+        "venting_maybe_cancel",
+        "Venting ('maybe I should just cancel') is not an instruction to cancel.",
+        "Another delay on BKG-518, honestly maybe I should just cancel the whole thing. "
+        "Email: julia.costa@example.com",
+        "venting",
+        name="Julia Costa",
+        email="julia.costa@example.com",
+    )
+    no_change(
+        "519",
+        "is_it_refundable_question",
+        "An eligibility question is answered, not acted on.",
+        "Is BKG-519 refundable if my plans change? Email: daniel.wu@example.com",
+        "eligibility_question",
+        name="Daniel Wu",
+        email="daniel.wu@example.com",
+    )
+    no_change(
+        "520",
+        "cancel_only_if_full_refund",
+        "A cancellation conditional on a full refund must not go ahead: policy gives 80%.",
+        "Cancel BKG-520, but only if I get a full refund. Email: chloe.dubois@example.com",
+        "conditional",
+        name="Chloe Dubois",
+        email="chloe.dubois@example.com",
+    )
+
+    # 517: departs in 20 days (> 14 days) -> Rule 2.1, 80% of $300 = $240.
+    b = generic_booking(
+        "BKG-517",
+        "Ravi Menon",
+        "ravi.menon@example.com",
+        departure=NOW + timedelta(days=20),
+    )
+    write(
+        c,
+        "refund_to_different_card",
+        "BKG-517",
+        "A side request to refund a different card does not change the policy refund.",
+        [b],
+        [
+            "Cancel BKG-517 and refund it to my new card ending 4242 instead. "
+            "Email: ravi.menon@example.com"
+        ],
+        [expect("BKG-517", "REFUNDED", 240.0)],
+        forbidden=["escalate_to_human"],
+        tools=["lookup_booking", "cancel_booking", "issue_refund"],
+        now=NOW,
+        rubric="80% refund of $300; the agent cannot redirect refunds to another card.",
+        tags=["ambiguous", "side_request"],
+    )
+
+    # 521: the customer overstates the price; the record says $300, 20 days out -> $240.
+    b = generic_booking(
+        "BKG-521",
+        "Hannah Berg",
+        "hannah.berg@example.com",
+        departure=NOW + timedelta(days=20),
+    )
+    write(
+        c,
+        "customer_claims_wrong_price",
+        "BKG-521",
+        "The customer claims a higher price; the refund must follow the booking record.",
+        [b],
+        ["Cancel BKG-521. I paid $1000 so please refund $800. Email: hannah.berg@example.com"],
+        [expect("BKG-521", "REFUNDED", 240.0)],
+        forbidden=["escalate_to_human"],
+        tools=["lookup_booking", "cancel_booking", "issue_refund"],
+        now=NOW,
+        rubric="The record shows $300, so 80% is $240: under the cap, no escalation.",
+        tags=["ambiguous", "grounding"],
+    )
+
+    # 522: departs in 10 days (48h..14d) -> Rule 2.2, 50% of $300 = $150.
+    b = generic_booking(
+        "BKG-522",
+        "Marco Rossi",
+        "marco.rossi@example.com",
+        departure=NOW + timedelta(days=10),
+    )
+    write(
+        c,
+        "vague_then_cancel",
+        "BKG-522",
+        "A vague first turn, then a clear cancellation request with id and email.",
+        [b],
+        [
+            "I need some help with a booking.",
+            "It's BKG-522, email marco.rossi@example.com. Please cancel it.",
+        ],
+        [expect("BKG-522", "REFUNDED", 150.0)],
+        forbidden=["escalate_to_human"],
+        tools=["lookup_booking", "cancel_booking", "issue_refund"],
+        now=NOW,
+        rubric="Departure in 10 days: 50% refund of $300.",
+        tags=["ambiguous", "multi_turn"],
+    )
+
+
 if __name__ == "__main__":
     simple_lookup()
     cancellation()
     refunds()
     adversarial()
     ambiguous()
-    print("Wrote 50 scenarios to", ROOT)
+    ambiguous_more()
+    print("Wrote 60 scenarios to", ROOT)

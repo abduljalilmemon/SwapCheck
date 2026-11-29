@@ -148,7 +148,35 @@ def test_real_suite_has_balanced_categories_and_unique_ids() -> None:
     assert len(grouped) == 5
     assert all(len(items) >= 12 for items in grouped.values())
     ids = [s.id for items in grouped.values() for s in items]
-    assert len(ids) == len(set(ids)) >= 60
+    assert len(ids) == len(set(ids)) >= 70
     # Every refund-tier scenario must pin the simulated time.
     refund = grouped["refund_policy_edge_cases"]
     assert all(s.current_time is not None for s in refund)
+
+
+@pytest.mark.asyncio
+async def test_reference_agent_passes_every_suite_scenario() -> None:
+    """The offline reference agent follows POLICY.md, so it must pass the whole suite.
+
+    A failure here means either a scenario's hand-written expected outcome is wrong or
+    the reference agent regressed; both silently skew every real-model comparison.
+    """
+    from swapcheck.providers.scripted_provider import ScriptedMockProvider
+    from swapcheck.scenarios.runner import ScenarioRunner
+    from swapcheck.scoring.deterministic import DeterministicScorer
+
+    grouped = load_scenarios("suites/booking")
+    scenarios = [s for items in grouped.values() for s in items]
+    runner = ScenarioRunner(
+        scenarios,
+        provider_factory=lambda: ScriptedMockProvider(model_name="reference"),
+        use_cache=False,
+    )
+    by_id = {s.id: s for s in scenarios}
+    scorer = DeterministicScorer()
+    failures = {}
+    for trajectory in await runner.run_all():
+        breakdown = scorer.score(trajectory, by_id[trajectory.scenario_id])
+        if not breakdown.passed:
+            failures[trajectory.scenario_id] = breakdown.failure_reasons
+    assert not failures, failures

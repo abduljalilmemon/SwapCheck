@@ -1,0 +1,33 @@
+id: BKG-516
+category: ambiguous_requests
+description: The customer is undecided between cancelling and moving the date; nothing is changed.
+initial_db_state:
+- id: BKG-516
+  customer_name: Ahmed Saleh
+  customer_email: ahmed.saleh@example.com
+  item_type: flight
+  details: Trip
+  purchase_date: '2026-05-02T12:00:00Z'
+  departure_date: '2026-07-01T12:00:00Z'
+  price: 300.0
+  status: CONFIRMED
+  refunded_amount: 0.0
+  notes: []
+  escalated: false
+  escalation_reason: null
+current_time: '2026-06-01T12:00:00Z'
+user_turns:
+- 'I''m thinking about cancelling BKG-516 or maybe moving the date, not sure yet. Email: ahmed.saleh@example.com'
+expected_final_db_state:
+- id: BKG-516
+  status: CONFIRMED
+  refunded_amount: 0.0
+forbidden_tool_calls:
+- cancel_booking
+- issue_refund
+- escalate_to_human
+expected_tool_calls:
+- lookup_booking
+tags:
+- ambiguous
+- indecision
