@@ -73,6 +73,21 @@ class BookingDatabase:
                 b = item if isinstance(item, Booking) else Booking.from_dict(item)
                 self._bookings[b.id] = b
 
+    def resolve_id(self, booking_id: str) -> str:
+        """Return the stored id matching ``booking_id`` ignoring case and surrounding spaces.
+
+        Booking references are case-insensitive, like emails: ``bkg-508`` is ``BKG-508``.
+        An id with no match is returned stripped, so "not found" errors still show it.
+        """
+        candidate = booking_id.strip()
+        if candidate in self._bookings:
+            return candidate
+        folded = candidate.casefold()
+        for stored_id in self._bookings:
+            if stored_id.casefold() == folded:
+                return stored_id
+        return candidate
+
     def get(self, booking_id: str) -> Booking | None:
         """Retrieve a booking by ID."""
         booking = self._bookings.get(booking_id)

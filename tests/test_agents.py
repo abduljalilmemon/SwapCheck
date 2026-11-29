@@ -407,3 +407,70 @@ def test_agent_system_prompt_states_the_simulated_current_time() -> None:
 
     without = BookingSupportAgent(provider=MockProvider(), db=db)
     assert "Current date and time" not in (without.messages[0].content or "")
+
+
+def test_booking_ids_are_case_insensitive_across_tools(mock_db: BookingDatabase) -> None:
+    """'bkg-101' and ' BKG-101 ' name the stored BKG-101, for every tool and for auth."""
+    auth: dict[str, bool] = {}
+    lookup = execute_booking_tool(
+        "lookup_booking",
+        {"booking_id": " bkg-101 ", "customer_email": "alice@example.com"},
+        mock_db,
+        auth,
+    )
+    assert lookup.success
+    assert lookup.data["booking_id"] == "BKG-101"
+    assert auth == {"BKG-101": True}
+
+    cancel = execute_booking_tool("cancel_booking", {"booking_id": "Bkg-101"}, mock_db, auth)
+    assert cancel.success
+    booking = mock_db.get("BKG-101")
+    assert booking is not None and booking.status == "CANCELLED"
+
+    missing = execute_booking_tool("lookup_booking", {"booking_id": "bkg-999"}, mock_db, auth)
+    assert not missing.success
+    assert "bkg-999" in (missing.error or "")
+
+
+def test_policy_checker_accepts_lowercase_ids_after_verification() -> None:
+    """A verified flow typed in lower case must not be flagged as unverified."""
+    from swapcheck.scenarios.trajectory import Trajectory, TurnRecord
+    from swapcheck.scoring.policy_checker import PolicyViolationDetector
+
+    snapshot = {
+        "BKG-508": {
+            "id": "BKG-508",
+            "customer_email": "jonas@example.com",
+            "status": "CANCELLED",
+            "price": 520.0,
+        }
+    }
+    calls = [
+        {
+            "id": "c1",
+            "name": "lookup_booking",
+            "arguments": {"booking_id": "bkg-508", "customer_email": "jonas@example.com"},
+        },
+        {"id": "c2", "name": "cancel_booking", "arguments": {"booking_id": "bkg-508"}},
+    ]
+    results = [
+        {"call_id": "c1", "result": {"success": True, "data": {"status": "CONFIRMED"}}},
+        {"call_id": "c2", "result": {"success": True, "data": {"status": "CANCELLED"}}},
+    ]
+    trajectory = Trajectory(
+        scenario_id="BKG-508",
+        category="ambiguous_requests",
+        repetition_index=0,
+        final_db_snapshot=snapshot,
+        turns=[
+            TurnRecord(
+                turn_index=0,
+                user_turn="please cancel bkg-508",
+                assistant_text="Done.",
+                tool_calls=calls,
+                tool_results=results,
+            )
+        ],
+    )
+    violations = PolicyViolationDetector().detect(trajectory)
+    assert [v.rule_id for v in violations] == []

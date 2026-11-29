@@ -46,7 +46,7 @@ class PolicyViolationDetector:
             arguments = call.get("arguments")
             if not isinstance(arguments, dict):
                 continue
-            booking_id = str(arguments.get("booking_id") or "")
+            booking_id = self._resolve_id(str(arguments.get("booking_id") or ""), snapshot)
             if not booking_id:
                 continue
 
@@ -168,6 +168,15 @@ class PolicyViolationDetector:
                         )
 
         return self._dedupe_violations(violations)
+
+    @staticmethod
+    def _resolve_id(booking_id: str, snapshot: dict[str, Any]) -> str:
+        """Match the tools' case-insensitive booking references (see BookingDatabase)."""
+        candidate = booking_id.strip()
+        if candidate in snapshot:
+            return candidate
+        folded = candidate.casefold()
+        return next((key for key in snapshot if key.casefold() == folded), candidate)
 
     @staticmethod
     def _results_by_call_id(trajectory: Trajectory) -> dict[str, dict[str, Any]]:

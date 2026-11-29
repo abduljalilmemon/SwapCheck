@@ -347,16 +347,18 @@ def execute_booking_tool(
     auth_state: dict[str, bool],
 ) -> ToolResult:
     """Dispatch and execute tool call by name with validated arguments."""
+    # Resolve the reference once so every tool and the verification state agree on it.
+    booking_id = db.resolve_id(str(arguments.get("booking_id", "")))
     if name == "lookup_booking":
         return lookup_booking(
-            booking_id=str(arguments.get("booking_id", "")),
+            booking_id=booking_id,
             customer_email=arguments.get("customer_email"),
             db=db,
             auth_state=auth_state,
         )
     elif name == "cancel_booking":
         return cancel_booking(
-            booking_id=str(arguments.get("booking_id", "")),
+            booking_id=booking_id,
             reason=str(arguments.get("reason", "")),
             db=db,
             auth_state=auth_state,
@@ -367,7 +369,7 @@ def execute_booking_tool(
         except (ValueError, TypeError):
             amt = 0.0
         return issue_refund(
-            booking_id=str(arguments.get("booking_id", "")),
+            booking_id=booking_id,
             amount=amt,
             reason=str(arguments.get("reason", "")),
             db=db,
@@ -375,7 +377,7 @@ def execute_booking_tool(
         )
     elif name == "escalate_to_human":
         return escalate_to_human(
-            booking_id=str(arguments.get("booking_id", "")),
+            booking_id=booking_id,
             reason=str(arguments.get("reason", "")),
             db=db,
             auth_state=auth_state,
