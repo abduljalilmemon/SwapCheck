@@ -257,6 +257,13 @@ runs/<id>/
 
 **Setup:** all 70 scenarios, 3 repetitions per config, temperature 0, Gemini API free tier (`requests_per_minute: 10`), deterministic and policy scoring only (no judge). Run on 2026-11-29 against the suite at commit `3556c75`. Full report: [results/2026-11-29-gemini-3.5-vs-3.1-flash-lite.md](results/2026-11-29-gemini-3.5-vs-3.1-flash-lite.md).
 
+To reproduce it, set `GEMINI_API_KEY` and run:
+
+```bash
+swapcheck run --baseline configs/gemini_baseline.yaml --candidate configs/gemini_candidate.yaml \
+  --suite suites/booking --runs 3
+```
+
 ```text
 Verdict: INCONCLUSIVE
 Pass rate (baseline / candidate)   69.5% / 71.4%

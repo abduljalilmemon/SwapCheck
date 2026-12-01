@@ -1,0 +1,12 @@
+provider: litellm
+name: judge-gemini
+model: gemini/gemini-3.6-flash
+temperature: 0.0
+max_tokens: 2048
+api_key_env_var: GEMINI_API_KEY
+# Free tier: no charge. Set real per-token prices here if you move to a paid key.
+cost_per_input_token: 0.0
+cost_per_output_token: 0.0
+# Free tier allows only a few requests per minute; lower this if you still get rate limited.
+requests_per_minute: 10
+extra_params: {}
