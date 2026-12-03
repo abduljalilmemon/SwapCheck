@@ -1,0 +1,7 @@
+# Keep LF line endings on every OS. The scenario generator writes LF, so a CRLF
+# checkout (Windows default) made regenerated YAML look changed when it was not.
+* text=auto eol=lf
+
+*.png binary
+*.jpg binary
+*.db binary

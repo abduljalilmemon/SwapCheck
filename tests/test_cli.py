@@ -1,6 +1,6 @@
 """End-to-end tests for the Typer CLI, run fully offline with the scripted mock providers.
 
-These run the real 60-scenario suite through `swapcheck run`, so they exercise the runner,
+These run the real 70-scenario suite through `swapcheck run`, so they exercise the runner,
 the scorers, the paired bootstrap, the verdict engine, the stored run directory and the
 label / calibrate / report commands together.
 """
@@ -135,11 +135,48 @@ def test_small_suite_is_inconclusive(tmp_path: Path) -> None:
 
 
 def test_too_few_repetitions_prevents_ship(tmp_path: Path) -> None:
-    result, out = _run(tmp_path / "run", "baseline_mock", runs=2)
+    result, out = _run(tmp_path / "run", "baseline_mock", "--min-repetitions", "3", runs=2)
     assert result.exit_code == 0, result.output  # type: ignore[attr-defined]
     verdict = _manifest(out)["verdict"]
     assert verdict["verdict"] != "SHIP"
     assert any("Repetitions below minimum" in b for b in verdict["blockers"])
+
+
+def _run_default_repetitions(out: Path, candidate: str) -> tuple[object, Path]:
+    args = [
+        "run",
+        "--baseline",
+        "configs/baseline_mock.yaml",
+        "--candidate",
+        f"configs/{candidate}.yaml",
+        "--suite",
+        SUITE,
+        "--output-dir",
+        str(out),
+        *FAST,
+    ]
+    return runner.invoke(app, args), out
+
+
+def test_temperature_zero_runs_each_scenario_once(tmp_path: Path) -> None:
+    # baseline_mock on both sides: temperature 0, so one run per scenario is enough.
+    result, out = _run_default_repetitions(tmp_path / "run", "baseline_mock")
+    assert result.exit_code == 0, result.output  # type: ignore[attr-defined]
+    assert "temperature 0" in result.output  # type: ignore[attr-defined]
+    manifest = _manifest(out)
+    assert manifest["settings"]["runs"] == 1
+    assert manifest["settings"]["min_repetitions"] == 1
+    assert manifest["verdict"]["verdict"] == "SHIP"
+    assert len(list((out / "trajectories").glob("*.json"))) == 70 * 1 * 2
+
+
+def test_nonzero_temperature_keeps_three_runs(tmp_path: Path) -> None:
+    # candidate_mock runs at temperature 0.1, so repetitions can differ.
+    result, out = _run_default_repetitions(tmp_path / "run", "candidate_mock")
+    assert result.exit_code == 0, result.output  # type: ignore[attr-defined]
+    settings = _manifest(out)["settings"]
+    assert settings["runs"] == 3
+    assert settings["min_repetitions"] == 3
 
 
 def test_min_repetitions_flag_is_honoured(tmp_path: Path) -> None:

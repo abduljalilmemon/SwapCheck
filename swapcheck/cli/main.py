@@ -162,7 +162,17 @@ def run(
     judge: Annotated[
         Path | None, typer.Option("--judge", help="Judge model config (YAML). Optional.")
     ] = None,
-    runs: Annotated[int, typer.Option("--runs", min=1, help="Repetitions per scenario.")] = 3,
+    runs: Annotated[
+        int | None,
+        typer.Option(
+            "--runs",
+            min=1,
+            help=(
+                "Repetitions per scenario. Default: 3, or 1 when both models run at "
+                "temperature 0 (their answers repeat, so extra runs add no information)."
+            ),
+        ),
+    ] = None,
     margin: Annotated[
         float, typer.Option("--margin", min=0.0, max=1.0, help="Overall non-inferiority margin.")
     ] = 0.05,
@@ -171,7 +181,14 @@ def run(
     min_scenarios_per_category: Annotated[
         int, typer.Option("--min-scenarios-per-category", min=1)
     ] = 8,
-    min_repetitions: Annotated[int, typer.Option("--min-repetitions", min=1)] = 3,
+    min_repetitions: Annotated[
+        int | None,
+        typer.Option(
+            "--min-repetitions",
+            min=1,
+            help="Repetitions needed for SHIP. Default: 3, or 1 when both models run at temperature 0.",
+        ),
+    ] = None,
     bootstrap_resamples: Annotated[int, typer.Option("--bootstrap-resamples", min=100)] = 2000,
     seed: Annotated[int, typer.Option("--seed")] = 0,
     max_cost: Annotated[
@@ -242,6 +259,18 @@ def run(
             build_provider(config)
         except ValueError as exc:
             raise _fail(f"Config '{config.name}': {exc}", code=2) from exc
+
+    deterministic = baseline_config.temperature == 0 and candidate_config.temperature == 0
+    default_repetitions = 1 if deterministic else 3
+    if runs is None:
+        runs = default_repetitions
+        if deterministic:
+            console.print(
+                "Both models run at temperature 0, so each scenario runs once (their answers "
+                "repeat). Pass --runs 3 to measure run-to-run variation anyway."
+            )
+    if min_repetitions is None:
+        min_repetitions = default_repetitions
 
     suite_path = _resolve_path(suite)
     grouped = load_scenarios(suite_path)

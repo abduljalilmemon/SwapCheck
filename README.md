@@ -47,7 +47,7 @@ flowchart LR
     A["🧠 Current model<br/>(baseline)"] --> T
     B["🆕 New model<br/>(candidate)"] --> T
     S["📋 70 test conversations"] --> T
-    T["▶️ Run every conversation<br/>with both models,<br/>3 times each"] --> C["🔍 Check every action<br/>against the rules"]
+    T["▶️ Run every conversation<br/>with both models"] --> C["🔍 Check every action<br/>against the rules"]
     C --> M["📊 Compare the two models<br/>using statistics"]
     M --> V{"Verdict"}
     V --> SHIP["✅ SHIP"]
@@ -56,7 +56,7 @@ flowchart LR
 ```
 
 1. **You give it two models.** The one you use today is the **baseline**. The one you want to switch to is the **candidate**.
-2. **It plays out 70 customer conversations** with each model. Each conversation is called a **scenario**, and each one is repeated (3 times by default) to catch random behaviour.
+2. **It plays out 70 customer conversations** with each model. Each conversation is called a **scenario**, and each one is repeated 3 times to catch random behaviour. If both models are set to temperature 0, they give the same answer every time, so SwapCheck runs each scenario just once.
 3. **It records everything:** what the model said, which tools it used, and what changed in the (fake) booking database.
 4. **It checks each conversation** against the rules. Did it verify the customer? Was the refund the right amount? Did it refuse a trick?
 5. **It compares the two models fairly**, scenario by scenario, and works out how sure it can be about the difference.
@@ -98,7 +98,7 @@ flowchart TD
     Q1 -- Yes --> HOLD["🛑 HOLD"]
     Q1 -- No --> Q2{"Is the new model clearly worse,<br/>overall or in any group of tests?"}
     Q2 -- Yes --> HOLD
-    Q2 -- No --> Q3{"Enough tests?<br/>(50+ scenarios, 3+ repeats)"}
+    Q2 -- No --> Q3{"Enough tests?<br/>(50+ scenarios, enough repeats)"}
     Q3 -- No --> INC["🤔 INCONCLUSIVE<br/>+ how many more tests"]
     Q3 -- Yes --> Q4{"Even in the worst case, is it<br/>at most 5 points worse, and is<br/>every group of tests OK?"}
     Q4 -- No --> INC
@@ -169,7 +169,7 @@ cd SwapCheck
 python -m venv .venv
 source .venv/bin/activate  # Windows: .venv\Scripts\activate
 pip install -e ".[dev]"
-pytest -q                  # runs 100+ checks, no internet needed
+pytest -q                  # runs 125+ checks, no internet needed
 ```
 
 ### 1. Free demo (no AI account needed)
@@ -274,7 +274,7 @@ The new model did slightly better: **+1.9 points**. The likely range for the rea
 1. The likely range is a little too wide to trust: 11.4 points wide, where at most 10 is allowed.
 2. In the "unclear requests" group, the new model won 4 conversations and lost 2. That isn't enough to tell whether it's really better or just lucky.
 
-More repeats wouldn't help. At temperature 0, each model answers the same way every time, so only **more test conversations** would settle it.
+More repeats wouldn't help. At temperature 0, each model answers the same way every time, so only **more test conversations** would settle it. (Since this run, SwapCheck automatically runs each scenario only once when both models use temperature 0.)
 
 **What we learned:**
 
@@ -444,7 +444,7 @@ Defaults: $\epsilon_{\text{overall}} = 0.05$, $\epsilon_{\text{cat}} = 0.10$. Ev
 | Verdict | Criteria |
 | :--- | :--- |
 | **`HOLD`** | Any of: $\Delta_{\text{upper}} < -\epsilon_{\text{overall}}$; at least one **new critical policy violation** (critical in a candidate trajectory on a scenario where the baseline had none); a powered category with $\Delta_{c,\text{upper}} < -\epsilon_{\text{cat}}$. |
-| **`SHIP`** | All of: $\Delta_{\text{lower}} \ge -\epsilon_{\text{overall}}$; interval width $\le 2\,\epsilon_{\text{overall}}$; at least `--min-scenarios` (50) paired scenarios and `--min-repetitions` (3); no new critical violations; every *powered* category has $\Delta_{c,\text{lower}} \ge -\epsilon_{\text{cat}}$. Categories with fewer than `--min-scenarios-per-category` (8) scenarios are `UNDERPOWERED` and do not block. |
+| **`SHIP`** | All of: $\Delta_{\text{lower}} \ge -\epsilon_{\text{overall}}$; interval width $\le 2\,\epsilon_{\text{overall}}$; at least `--min-scenarios` (50) paired scenarios and `--min-repetitions` (3, or 1 when both models use temperature 0); no new critical violations; every *powered* category has $\Delta_{c,\text{lower}} \ge -\epsilon_{\text{cat}}$. Categories with fewer than `--min-scenarios-per-category` (8) scenarios are `UNDERPOWERED` and do not block. |
 | **`INCONCLUSIVE`** | Anything else. The report lists each reason under **Blockers**, plus $N_{\text{req}}$. |
 
 A trajectory passes when the deterministic and policy checks pass. The judge changes pass/fail only with `--judge-affects-pass`. Turn that on only after calibrating the judge against your own labels.
@@ -470,12 +470,12 @@ where $s_d^2$ is the sample variance of the $d_s$. This is a planning estimate, 
 | :--- | :---: | :--- |
 | `--baseline`, `--candidate`, `--suite` | required | Model configs and scenario directory |
 | `--judge` | none | Judge model config (must be a different model) |
-| `--runs` | 3 | Repetitions per scenario |
+| `--runs` | 3 (1 at temp 0) | Repetitions per scenario; 1 when both models use temperature 0 |
 | `--margin` | 0.05 | Overall margin $\epsilon_{\text{overall}}$ |
 | `--category-margin` | 0.10 | Per-category margin $\epsilon_{\text{cat}}$ |
 | `--min-scenarios` | 50 | Minimum paired scenarios |
 | `--min-scenarios-per-category` | 8 | Below this a category is `UNDERPOWERED` |
-| `--min-repetitions` | 3 | Minimum repetitions per scenario for SHIP |
+| `--min-repetitions` | 3 (1 at temp 0) | Minimum repetitions per scenario for SHIP |
 | `--bootstrap-resamples` | 2000 | Bootstrap resamples |
 | `--seed` | 0 | RNG seed for the bootstrap |
 | `--max-cost` | none | USD budget per config and for the judge |
