@@ -1,0 +1,16 @@
+provider: litellm
+name: baseline-gemini-stepwise
+model: gemini/gemini-3.5-flash-lite
+temperature: 0.0
+# Higher than the plain baseline's 512: the step-by-step prompt makes answers longer.
+max_tokens: 1024
+api_key_env_var: GEMINI_API_KEY
+# Same model as gemini_baseline.yaml, with a prompt that walks through the refund
+# calculation step by step. Compare the two to test the prompt, not the model.
+system_prompt_file: prompts/booking_stepwise_refunds.txt
+# Free tier: no charge. Set real per-token prices here if you move to a paid key.
+cost_per_input_token: 0.0
+cost_per_output_token: 0.0
+# Free tier allows only a few requests per minute; lower this if you still get rate limited.
+requests_per_minute: 10
+extra_params: {}

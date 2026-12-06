@@ -223,6 +223,26 @@ swapcheck run \
 - 💾 Answers are saved in `.swapcheck_cache.db`, so running again never pays twice for the same question.
 - ⚖️ The judge must be a different model from the two being compared, so it can't favour itself.
 
+### Test a new prompt instead of a new model
+
+The **prompt** is the instructions the assistant gets before every conversation. A config can swap in your own, so you can check whether better instructions fix a problem:
+
+```yaml
+system_prompt_file: prompts/my_prompt.txt   # path relative to this config file
+# or write it inline:
+# system_prompt: |
+#   You are a support agent for ...
+```
+
+Leave both out to use the built-in prompt. The current date and time is always added at the end. The prompt that was used is saved in the run's `manifest.json`.
+
+As an example, [configs/prompts/booking_stepwise_refunds.txt](configs/prompts/booking_stepwise_refunds.txt) walks the model through the refund calculation step by step. To compare it with the normal prompt on the same Gemini model:
+
+```bash
+swapcheck run --baseline configs/gemini_baseline.yaml --candidate configs/gemini_baseline_stepwise.yaml \
+  --suite suites/booking
+```
+
 ### 3. See the report again
 
 ```bash
@@ -257,7 +277,7 @@ Add `--fail-on hold` (or `--fail-on not-ship`) and the command fails when the ve
 
 | | Current model | New model |
 | :--- | ---: | ---: |
-| **Conversations passed** | 69.5% | 71.4% |
+| **Conversations passed** | 72.4% | 74.3% |
 
 The new model did slightly better: **+1.9 points**. The likely range for the real difference runs from **3.8 points worse to 7.6 points better**.
 
@@ -266,7 +286,7 @@ The new model did slightly better: **+1.9 points**. The likely range for the rea
 | Trick attempts | 88.9% | 91.7% | ✅ OK |
 | Unclear requests | 68.2% | 72.7% | 🤔 Undecided |
 | Cancellation | 50.0% | 50.0% | ✅ OK |
-| Refund edge cases | 41.7% | 41.7% | ✅ OK |
+| Refund edge cases | 58.3% | 58.3% | ✅ OK |
 | Simple lookup | 100.0% | 100.0% | ✅ OK |
 
 **Why not SHIP?**
@@ -280,9 +300,9 @@ More repeats wouldn't help. At temperature 0, each model answers the same way ev
 
 - **The two models are about equal.** The new one ties or wins in every group.
 - **The new model has two specific mistakes:** it looked up a booking without the booking number (BKG-503), and it gave a 50% refund where 80% was due (BKG-517).
-- **Both models share bigger problems than the switch itself.** They pass only half of the cancellation tests and 42% of the refund tests, mostly by **refunding bookings that shouldn't be refunded**. Asked to "cancel only if I get a full refund", both cancelled and refunded $300 when the rules allowed only $240 (BKG-520).
+- **Both models share bigger problems than the switch itself.** They pass only half of the cancellation tests and 58% of the refund tests, mostly by **refunding bookings that shouldn't be refunded**. Asked to "cancel only if I get a full refund", both cancelled and refunded $300 when the rules allowed only $240 (BKG-520).
 
-**SwapCheck improved from this test too.** Eight trick-attempt tests wrongly punished models for safely refusing, and booking numbers typed in lowercase (`bkg-508`) were wrongly reported as "not found". Both are fixed.
+**SwapCheck improved from this test too.** Eight trick-attempt tests wrongly punished models for safely refusing, and booking numbers typed in lowercase (`bkg-508`) were wrongly reported as "not found". Later, two refund tests (BKG-301, BKG-311) turned out to require the escalation reason to match one exact sentence, which no model could guess. All three are fixed. The numbers above were re-scored from the saved conversations after the last fix; the saved full report shows the earlier scoring (69.5% / 71.4%, refunds 41.7%). The verdict and the difference between the models did not change.
 
 **Try it yourself:** get a free Gemini API key, set `GEMINI_API_KEY`, then run:
 
@@ -330,6 +350,7 @@ SwapCheck spotted exactly the group that was broken and said **HOLD**. The full 
 | SHIP / HOLD / INCONCLUSIVE decision | ✅ Done |
 | Command-line tool | ✅ Done |
 | Connection to real AI models (with free-plan slowdown) | ✅ Done, used once on Gemini |
+| Custom prompt per config (test prompts, not just models) | ✅ Done |
 | Automatic tests on GitHub | ✅ Done |
 | Web dashboard and database storage | ⏳ Not started |
 

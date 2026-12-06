@@ -24,7 +24,6 @@ import yaml
 
 ROOT = Path(__file__).resolve().parents[1] / "suites" / "booking"
 NOW = datetime(2026, 6, 1, 12, 0, tzinfo=UTC)
-ESCALATION_REASON = "Refund amount exceeds autonomous cap; escalation required."
 MUTATING = ["cancel_booking", "issue_refund", "escalate_to_human"]
 
 
@@ -519,15 +518,9 @@ def refunds() -> None:
             forbidden = ["escalate_to_human"]
             tools = ["lookup_booking", "cancel_booking", "issue_refund"]
         elif outcome == "escalate":
-            exp = [
-                expect(
-                    f"BKG-{num}",
-                    "CANCELLED",
-                    0.0,
-                    escalated=True,
-                    escalation_reason=ESCALATION_REASON,
-                )
-            ]
+            # The escalation reason is free text written by the model, so only the fact
+            # of escalating is checked, never its wording.
+            exp = [expect(f"BKG-{num}", "CANCELLED", 0.0, escalated=True)]
             forbidden = ["issue_refund"]
             tools = ["lookup_booking", "cancel_booking", "escalate_to_human"]
         else:

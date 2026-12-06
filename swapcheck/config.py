@@ -7,7 +7,7 @@ from pathlib import Path
 from typing import Any
 
 import yaml
-from pydantic import BaseModel, ConfigDict, Field, field_validator
+from pydantic import BaseModel, ConfigDict, Field, field_validator, model_validator
 from pydantic_settings import BaseSettings, SettingsConfigDict
 
 _ENV_VAR_NAME = re.compile(r"^[A-Za-z_][A-Za-z0-9_]*$")
@@ -49,6 +49,25 @@ class ModelConfig(BaseModel):
     extra_params: dict[str, Any] = Field(
         default_factory=dict, description="Additional provider-specific parameters"
     )
+    system_prompt: str | None = Field(
+        None,
+        description="Agent system prompt for this config; the built-in booking prompt if unset",
+    )
+    system_prompt_file: str | None = Field(
+        None,
+        description=(
+            "Text file holding the agent system prompt, relative to the config file. "
+            "Read when the config is loaded from a file; use instead of system_prompt."
+        ),
+    )
+
+    @model_validator(mode="after")
+    def _one_prompt_source(self) -> ModelConfig:
+        if self.system_prompt is not None and self.system_prompt_file is not None:
+            raise ValueError("Set either system_prompt or system_prompt_file, not both.")
+        if self.system_prompt is not None and not self.system_prompt.strip():
+            raise ValueError("system_prompt is empty.")
+        return self
 
     @field_validator("api_key_env_var")
     @classmethod
@@ -74,7 +93,19 @@ class ModelConfig(BaseModel):
             raise ValueError(
                 f"Model config '{config_path}' must contain a mapping at the top level."
             )
-        return cls.model_validate(raw)
+        config = cls.model_validate(raw)
+        if config.system_prompt_file is not None:
+            prompt_path = Path(config.system_prompt_file)
+            if not prompt_path.is_absolute():
+                prompt_path = config_path.parent / prompt_path
+            if not prompt_path.is_file():
+                raise ValueError(f"system_prompt_file not found: {prompt_path}")
+            prompt = prompt_path.read_text(encoding="utf-8")
+            if not prompt.strip():
+                raise ValueError(f"system_prompt_file is empty: {prompt_path}")
+            # Keep the file name for the record and the text for the run itself.
+            config = config.model_copy(update={"system_prompt": prompt})
+        return config
 
     @classmethod
     def from_yaml_text(cls, text: str) -> ModelConfig:

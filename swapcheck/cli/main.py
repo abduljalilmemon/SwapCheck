@@ -111,6 +111,7 @@ async def _run_config(
         cache=cache,
         max_cost=max_cost,
         use_cache=cache is not None,
+        system_prompt=config.system_prompt,
     )
     return await runner.run_all()
 
@@ -286,7 +287,16 @@ def run(
     records: list[TrajectoryRecord] = []
     for role in ROLES:
         config = configs[role]
-        console.print(f"Running {role} '{config.name}': {len(scenarios)} scenarios x {runs} runs")
+        prompt_note = (
+            f", prompt from {config.system_prompt_file}"
+            if config.system_prompt_file
+            else ", custom prompt"
+            if config.system_prompt
+            else ""
+        )
+        console.print(
+            f"Running {role} '{config.name}': {len(scenarios)} scenarios x {runs} runs{prompt_note}"
+        )
         try:
             trajectories = asyncio.run(
                 _run_config(
