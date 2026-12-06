@@ -87,6 +87,12 @@ def test_bad_system_prompt_settings_are_rejected(
         ModelConfig.from_yaml_file(config_file)
 
 
+def test_shipped_thinking_config_passes_reasoning_effort() -> None:
+    config = ModelConfig.from_yaml_file("configs/gemini_baseline_thinking.yaml")
+    assert config.extra_params == {"reasoning_effort": "low"}
+    assert config.system_prompt is None
+
+
 def test_shipped_stepwise_config_loads_its_prompt() -> None:
     config = ModelConfig.from_yaml_file("configs/gemini_baseline_stepwise.yaml")
     assert config.system_prompt is not None

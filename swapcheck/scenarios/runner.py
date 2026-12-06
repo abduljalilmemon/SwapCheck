@@ -33,12 +33,16 @@ class CachedProvider(BaseProvider):
         tools: list[dict[str, Any]] | None = None,
         **kwargs: Any,
     ) -> LLMResponse:
+        extra: dict[str, Any] = {"kwargs": kwargs}
+        settings = self.provider.cache_settings()
+        if settings:
+            extra["settings"] = settings
         cache_key = self.cache.compute_key(
             model=self.provider.model_name,
             messages=messages,
             tools=tools,
             temperature=getattr(self.provider, "temperature", 0.0),
-            extra={"kwargs": kwargs},
+            extra=extra,
         )
         cached = self.cache.get(cache_key)
         if cached is not None:

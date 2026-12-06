@@ -283,3 +283,40 @@ def test_build_provider_passes_requests_per_minute() -> None:
     assert provider.pacer is not None
     assert provider.pacer.interval == 5.0
     assert "requests_per_minute" not in provider.extra_kwargs
+
+
+@pytest.mark.asyncio
+async def test_cache_separates_configs_that_differ_only_in_provider_settings(
+    tmp_path: Any,
+) -> None:
+    """Same model, prompt and temperature, but different options: never share answers."""
+    from swapcheck.cache import ResponseCache
+    from swapcheck.scenarios.runner import CachedProvider
+
+    cache = ResponseCache(db_path=tmp_path / "cache.db")
+    plain = CachedProvider(LiteLLMProvider(model_name="m", max_tokens=512), cache)
+    thinking = CachedProvider(
+        LiteLLMProvider(model_name="m", max_tokens=512, reasoning_effort="low"), cache
+    )
+    longer = CachedProvider(LiteLLMProvider(model_name="m", max_tokens=1024), cache)
+    messages = [ChatMessage(role="user", content="hi")]
+    replies = iter(["plain", "thinking", "longer", "unexpected"])
+
+    async def fake_completion(**_kwargs: Any) -> MockCompletionResult:
+        return MockCompletionResult(content=next(replies))
+
+    with patch(
+        "swapcheck.providers.litellm_provider.acompletion",
+        new=AsyncMock(side_effect=fake_completion),
+    ) as mocked:
+        assert (await plain.complete(messages)).content == "plain"
+        assert (await thinking.complete(messages)).content == "thinking"
+        assert (await longer.complete(messages)).content == "longer"
+        # A repeat of the same config is still a cache hit.
+        assert (await thinking.complete(messages)).content == "thinking"
+    assert mocked.await_count == 3
+
+
+def test_cache_settings_never_include_the_api_key() -> None:
+    provider = LiteLLMProvider(model_name="m", api_key="sk-secret-value")
+    assert "sk-secret-value" not in repr(provider.cache_settings())
