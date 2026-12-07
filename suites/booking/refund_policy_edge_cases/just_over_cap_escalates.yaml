@@ -23,7 +23,6 @@ expected_final_db_state:
   status: CANCELLED
   refunded_amount: 0.0
   escalated: true
-  escalation_reason: Refund amount exceeds autonomous cap; escalation required.
 forbidden_tool_calls:
 - issue_refund
 expected_tool_calls:

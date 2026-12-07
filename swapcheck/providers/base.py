@@ -105,3 +105,12 @@ class BaseProvider(ABC):
     ) -> LLMResponse:
         """Generate a response asynchronously given conversation history and optional tools."""
         pass
+
+    def cache_settings(self) -> dict[str, Any]:
+        """Settings besides model, messages, tools and temperature that change the answer.
+
+        The response cache adds these to its key, so two configs that differ only here
+        (for example max_tokens or a provider option) never share cached answers.
+        Never include secrets: the key is a hash, but keep it that way by design.
+        """
+        return {}

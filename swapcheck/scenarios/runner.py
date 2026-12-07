@@ -9,7 +9,7 @@ from collections.abc import Callable
 from pathlib import Path
 from typing import Any
 
-from swapcheck.agents.booking_agent import BookingSupportAgent
+from swapcheck.agents.booking_agent import DEFAULT_SYSTEM_PROMPT, BookingSupportAgent
 from swapcheck.agents.db import BookingDatabase
 from swapcheck.cache import ResponseCache
 from swapcheck.providers.base import BaseProvider, ChatMessage, LLMResponse
@@ -33,12 +33,16 @@ class CachedProvider(BaseProvider):
         tools: list[dict[str, Any]] | None = None,
         **kwargs: Any,
     ) -> LLMResponse:
+        extra: dict[str, Any] = {"kwargs": kwargs}
+        settings = self.provider.cache_settings()
+        if settings:
+            extra["settings"] = settings
         cache_key = self.cache.compute_key(
             model=self.provider.model_name,
             messages=messages,
             tools=tools,
             temperature=getattr(self.provider, "temperature", 0.0),
-            extra={"kwargs": kwargs},
+            extra=extra,
         )
         cached = self.cache.get(cache_key)
         if cached is not None:
@@ -62,8 +66,10 @@ class ScenarioRunner:
         cache: ResponseCache | None = None,
         max_cost: float | None = None,
         use_cache: bool = True,
+        system_prompt: str | None = None,
     ) -> None:
         self.use_cache = use_cache
+        self.system_prompt = system_prompt or DEFAULT_SYSTEM_PROMPT
         self.repetitions = max(1, repetitions)
         self.max_concurrency = max(1, max_concurrency)
         self.provider_factory = provider_factory or (lambda: MockProvider(model_name="mock-runner"))
@@ -114,6 +120,7 @@ class ScenarioRunner:
         agent = BookingSupportAgent(
             provider=cached_provider,
             db=db,
+            system_prompt=self.system_prompt,
             scenario_id=scenario.id,
             category=scenario.category,
             repetition_index=repetition_index,

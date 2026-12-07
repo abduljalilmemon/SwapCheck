@@ -126,6 +126,14 @@ class LiteLLMProvider(BaseProvider):
         )
         self.extra_kwargs = extra_kwargs
 
+    def cache_settings(self) -> dict[str, Any]:
+        # The API key is deliberately left out: it does not change the answer.
+        return {
+            "max_tokens": self.max_tokens,
+            "base_url": self.base_url,
+            "extra": self.extra_kwargs,
+        }
+
     async def complete(
         self,
         messages: list[ChatMessage],

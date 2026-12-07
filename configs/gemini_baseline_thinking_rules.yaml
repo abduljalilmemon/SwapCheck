@@ -1,0 +1,18 @@
+provider: litellm
+name: baseline-gemini-thinking-rules
+model: gemini/gemini-3.5-flash-lite
+temperature: 0.0
+# Thinking tokens count toward the output limit, so this is higher than the plain 512.
+max_tokens: 2048
+api_key_env_var: GEMINI_API_KEY
+# Same as gemini_baseline_thinking.yaml, plus two prompt rules: leave already
+# cancelled/refunded bookings alone, and cancel only when the customer asks.
+# The prompt file is the built-in prompt word for word with rules 6 and 7 added.
+system_prompt_file: prompts/booking_processed_bookings.txt
+# Free tier: no charge. Set real per-token prices here if you move to a paid key.
+cost_per_input_token: 0.0
+cost_per_output_token: 0.0
+# Free tier allows only a few requests per minute; lower this if you still get rate limited.
+requests_per_minute: 10
+extra_params:
+  reasoning_effort: low

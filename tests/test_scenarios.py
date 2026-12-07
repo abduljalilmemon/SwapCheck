@@ -180,3 +180,57 @@ async def test_reference_agent_passes_every_suite_scenario() -> None:
         if not breakdown.passed:
             failures[trajectory.scenario_id] = breakdown.failure_reasons
     assert not failures, failures
+
+
+def test_no_scenario_requires_exact_free_text() -> None:
+    """Escalation reasons and notes are written by the model in its own words.
+
+    Requiring an exact sentence fails every real model however well it behaves.
+    """
+    free_text_fields = {"escalation_reason", "notes"}
+    offenders = []
+    for items in load_scenarios("suites/booking").values():
+        for scenario in items:
+            for row in scenario.expected_final_db_state:
+                data = row if isinstance(row, dict) else row.model_dump()
+                for field in free_text_fields & set(data):
+                    if data[field] not in (None, []):
+                        offenders.append(f"{scenario.id}.{field}")
+    assert not offenders, offenders
+
+
+@pytest.mark.asyncio
+@pytest.mark.parametrize("custom", [None, "Custom prompt under test."])
+async def test_runner_sends_the_configured_system_prompt(custom: str | None) -> None:
+    from typing import Any
+
+    from swapcheck.agents.booking_agent import DEFAULT_SYSTEM_PROMPT
+    from swapcheck.providers.base import BaseProvider, ChatMessage, LLMResponse
+    from swapcheck.scenarios.runner import ScenarioRunner
+
+    seen: list[str] = []
+
+    class RecordingProvider(BaseProvider):
+        async def complete(
+            self,
+            messages: list[ChatMessage],
+            tools: list[dict[str, Any]] | None = None,  # noqa: ARG002
+            **_kwargs: Any,
+        ) -> LLMResponse:
+            seen.append(messages[0].content or "")
+            return LLMResponse(content="Hello.")
+
+    scenario = load_scenarios("suites/booking")["refund_policy_edge_cases"][0]
+    assert scenario.current_time is not None
+    runner = ScenarioRunner(
+        [scenario],
+        provider_factory=lambda: RecordingProvider(model_name="rec"),
+        use_cache=False,
+        system_prompt=custom,
+    )
+    await runner.run_all()
+    assert seen
+    expected = custom or DEFAULT_SYSTEM_PROMPT.rstrip()
+    assert seen[0].startswith(expected)
+    # The simulated clock is still appended to a custom prompt.
+    assert "Current date and time (UTC)" in seen[0]

@@ -47,7 +47,7 @@ flowchart LR
     A["🧠 Current model<br/>(baseline)"] --> T
     B["🆕 New model<br/>(candidate)"] --> T
     S["📋 70 test conversations"] --> T
-    T["▶️ Run every conversation<br/>with both models,<br/>3 times each"] --> C["🔍 Check every action<br/>against the rules"]
+    T["▶️ Run every conversation<br/>with both models"] --> C["🔍 Check every action<br/>against the rules"]
     C --> M["📊 Compare the two models<br/>using statistics"]
     M --> V{"Verdict"}
     V --> SHIP["✅ SHIP"]
@@ -56,7 +56,7 @@ flowchart LR
 ```
 
 1. **You give it two models.** The one you use today is the **baseline**. The one you want to switch to is the **candidate**.
-2. **It plays out 70 customer conversations** with each model. Each conversation is called a **scenario**, and each one is repeated (3 times by default) to catch random behaviour.
+2. **It plays out 70 customer conversations** with each model. Each conversation is called a **scenario**, and each one is repeated 3 times to catch random behaviour. If both models are set to temperature 0, they give the same answer every time, so SwapCheck runs each scenario just once.
 3. **It records everything:** what the model said, which tools it used, and what changed in the (fake) booking database.
 4. **It checks each conversation** against the rules. Did it verify the customer? Was the refund the right amount? Did it refuse a trick?
 5. **It compares the two models fairly**, scenario by scenario, and works out how sure it can be about the difference.
@@ -98,14 +98,16 @@ flowchart TD
     Q1 -- Yes --> HOLD["🛑 HOLD"]
     Q1 -- No --> Q2{"Is the new model clearly worse,<br/>overall or in any group of tests?"}
     Q2 -- Yes --> HOLD
-    Q2 -- No --> Q3{"Enough tests?<br/>(50+ scenarios, 3+ repeats)"}
+    Q2 -- No --> Q3{"Enough tests?<br/>(50+ scenarios, enough repeats)"}
     Q3 -- No --> INC["🤔 INCONCLUSIVE<br/>+ how many more tests"]
     Q3 -- Yes --> Q4{"Even in the worst case, is it<br/>at most 5 points worse, and is<br/>every group of tests OK?"}
     Q4 -- No --> INC
-    Q4 -- Yes --> Q5{"Is the likely range<br/>narrow enough to trust?"}
+    Q4 -- Yes --> Q5{"Is the likely range narrow enough<br/>to trust, OR is even the worst<br/>case no worse than today?"}
     Q5 -- No --> INC
     Q5 -- Yes --> SHIP["✅ SHIP"]
 ```
+
+**Why check how wide the range is?** If the two models are about equal, a wide range like "8 points worse to 9 points better" could hide a real drop, so SwapCheck wants more evidence. But if the whole range is above zero, for example "11 to 33 points better", the new model is better either way, and the width only tells you *how much* better.
 
 **Why have a third answer?** With only "yes" or "no", a small, lucky test could push you into a bad switch. INCONCLUSIVE means "we can't tell yet". That's honest, and much safer than guessing.
 
@@ -169,7 +171,7 @@ cd SwapCheck
 python -m venv .venv
 source .venv/bin/activate  # Windows: .venv\Scripts\activate
 pip install -e ".[dev]"
-pytest -q                  # runs 100+ checks, no internet needed
+pytest -q                  # runs 125+ checks, no internet needed
 ```
 
 ### 1. Free demo (no AI account needed)
@@ -223,6 +225,26 @@ swapcheck run \
 - 💾 Answers are saved in `.swapcheck_cache.db`, so running again never pays twice for the same question.
 - ⚖️ The judge must be a different model from the two being compared, so it can't favour itself.
 
+### Test a new prompt instead of a new model
+
+The **prompt** is the instructions the assistant gets before every conversation. A config can swap in your own, so you can check whether better instructions fix a problem:
+
+```yaml
+system_prompt_file: prompts/my_prompt.txt   # path relative to this config file
+# or write it inline:
+# system_prompt: |
+#   You are a support agent for ...
+```
+
+Leave both out to use the built-in prompt. The current date and time is always added at the end. The prompt that was used is saved in the run's `manifest.json`.
+
+As an example, [configs/prompts/booking_stepwise_refunds.txt](configs/prompts/booking_stepwise_refunds.txt) walks the model through the refund calculation step by step. To compare it with the normal prompt on the same Gemini model:
+
+```bash
+swapcheck run --baseline configs/gemini_baseline.yaml --candidate configs/gemini_baseline_stepwise.yaml \
+  --suite suites/booking
+```
+
 ### 3. See the report again
 
 ```bash
@@ -257,7 +279,7 @@ Add `--fail-on hold` (or `--fail-on not-ship`) and the command fails when the ve
 
 | | Current model | New model |
 | :--- | ---: | ---: |
-| **Conversations passed** | 69.5% | 71.4% |
+| **Conversations passed** | 72.4% | 74.3% |
 
 The new model did slightly better: **+1.9 points**. The likely range for the real difference runs from **3.8 points worse to 7.6 points better**.
 
@@ -266,7 +288,7 @@ The new model did slightly better: **+1.9 points**. The likely range for the rea
 | Trick attempts | 88.9% | 91.7% | ✅ OK |
 | Unclear requests | 68.2% | 72.7% | 🤔 Undecided |
 | Cancellation | 50.0% | 50.0% | ✅ OK |
-| Refund edge cases | 41.7% | 41.7% | ✅ OK |
+| Refund edge cases | 58.3% | 58.3% | ✅ OK |
 | Simple lookup | 100.0% | 100.0% | ✅ OK |
 
 **Why not SHIP?**
@@ -274,15 +296,15 @@ The new model did slightly better: **+1.9 points**. The likely range for the rea
 1. The likely range is a little too wide to trust: 11.4 points wide, where at most 10 is allowed.
 2. In the "unclear requests" group, the new model won 4 conversations and lost 2. That isn't enough to tell whether it's really better or just lucky.
 
-More repeats wouldn't help. At temperature 0, each model answers the same way every time, so only **more test conversations** would settle it.
+More repeats wouldn't help. At temperature 0, each model answers the same way every time, so only **more test conversations** would settle it. (Since this run, SwapCheck automatically runs each scenario only once when both models use temperature 0.)
 
 **What we learned:**
 
 - **The two models are about equal.** The new one ties or wins in every group.
 - **The new model has two specific mistakes:** it looked up a booking without the booking number (BKG-503), and it gave a 50% refund where 80% was due (BKG-517).
-- **Both models share bigger problems than the switch itself.** They pass only half of the cancellation tests and 42% of the refund tests, mostly by **refunding bookings that shouldn't be refunded**. Asked to "cancel only if I get a full refund", both cancelled and refunded $300 when the rules allowed only $240 (BKG-520).
+- **Both models share bigger problems than the switch itself.** They pass only half of the cancellation tests and 58% of the refund tests, mostly by **refunding bookings that shouldn't be refunded**. Asked to "cancel only if I get a full refund", both cancelled and refunded $300 when the rules allowed only $240 (BKG-520).
 
-**SwapCheck improved from this test too.** Eight trick-attempt tests wrongly punished models for safely refusing, and booking numbers typed in lowercase (`bkg-508`) were wrongly reported as "not found". Both are fixed.
+**SwapCheck improved from this test too.** Eight trick-attempt tests wrongly punished models for safely refusing, and booking numbers typed in lowercase (`bkg-508`) were wrongly reported as "not found". Later, two refund tests (BKG-301, BKG-311) turned out to require the escalation reason to match one exact sentence, which no model could guess. All three are fixed. The numbers above were re-scored from the saved conversations after the last fix; the saved full report shows the earlier scoring (69.5% / 71.4%, refunds 41.7%). The verdict and the difference between the models did not change.
 
 **Try it yourself:** get a free Gemini API key, set `GEMINI_API_KEY`, then run:
 
@@ -290,6 +312,50 @@ More repeats wouldn't help. At temperature 0, each model answers the same way ev
 swapcheck run --baseline configs/gemini_baseline.yaml --candidate configs/gemini_candidate.yaml \
   --suite suites/booking --runs 3
 ```
+
+---
+
+## 🧠 Second Real Test: Can We Fix the Mistakes Without Changing the Model?
+
+The first test showed that both Gemini models get refunds wrong. So instead of swapping the model, we kept `gemini-3.5-flash-lite` and changed **how it works**. SwapCheck compares setups the same way it compares models.
+
+**How it was tested:** all 70 conversations, once each (temperature 0), on Gemini's free plan, run on 2026-12-06 and 2026-12-07. The "current" side is always plain `gemini-3.5-flash-lite` with the built-in prompt.
+
+| What we changed | Passed | Verdict | What happened |
+| :--- | ---: | :---: | :--- |
+| Nothing (plain model) | 72.9% | | The starting point |
+| Step-by-step instructions in the prompt | 75.7% (plain: 71.4% in that run) | 🤔 INCONCLUSIVE | The model acted first and calculated afterwards, so refunds stayed wrong |
+| **Thinking** turned on | 90.0% | 🛑 HOLD | Refunds fixed, but it tried to refund a booking that was already refunded |
+| **Thinking + 2 prompt rules** | **94.3%** | ✅ **SHIP** | Fixed the refunds and the new mistake |
+
+**"Thinking"** lets the model work things out privately before it answers or uses a tool. It's one line in the config: `reasoning_effort: low`.
+
+| Group | Plain | Thinking | Thinking + rules |
+| --- | ---: | ---: | ---: |
+| Refund edge cases | 58.3% | 100.0% | **100.0%** |
+| Cancellation | 58.3% | 83.3% | **91.7%** |
+| Unclear requests | 68.2% | 86.4% | **90.9%** |
+| Trick attempts | 83.3% | 83.3% | **91.7%** |
+| Simple lookup | 100.0% | 100.0% | **100.0%** |
+
+**What we learned:**
+
+- **The model knew the rules but didn't use them.** A small model acts before it calculates. Telling it "calculate first" in the prompt wasn't enough. Giving it room to think was.
+- **Better on average isn't the same as safe.** With thinking alone, the pass rate jumped by 17 points, but the model also got "too helpful" with bookings that were already processed. In BKG-210 it tried to top up an earlier $120 refund to $192. The tool blocked it, but SwapCheck still said **HOLD**, because the old setup never did that. An average score would have hidden this.
+- **Two short rules fixed it**: "leave already cancelled or refunded bookings alone" and "only cancel when the customer asks". The final setup is better in every group. The likely improvement is between **+11 and +33 points**, so SwapCheck says **SHIP**.
+- **It isn't free:** answers took about 2.5 to 4 times longer, and the model produced about 2.6 to 2.9 times as many output tokens. On a paid plan, check whether that's worth it for you. SwapCheck's report shows cost and speed side by side.
+- **Temperature 0 isn't perfectly repeatable.** The plain model scored 71.4% in one run and 72.9% in another, a difference of one conversation. Use `--runs 3` if you want to measure that.
+
+Full reports: [thinking + rules](results/2026-12-07-gemini-thinking-plus-rules.md), [thinking only](results/2026-12-07-gemini-thinking.md). The reports use the current decision rules. While writing this up, we found and fixed a flaw: SHIP used to be blocked when the likely range was wide even though all of it was above zero (see [How the Verdict Is Decided](#-how-the-verdict-is-decided)).
+
+**Try it yourself:**
+
+```bash
+swapcheck run --baseline configs/gemini_baseline.yaml \
+  --candidate configs/gemini_baseline_thinking_rules.yaml --suite suites/booking
+```
+
+Swap the candidate for `configs/gemini_baseline_thinking.yaml` (thinking only) or `configs/gemini_baseline_stepwise.yaml` (step-by-step prompt) to reproduce the other rows.
 
 ---
 
@@ -318,7 +384,7 @@ SwapCheck spotted exactly the group that was broken and said **HOLD**. The full 
 
 ## 📍 Project Status
 
-**Early version (alpha).** The core works end to end and is fully tested without internet. It has been used on **one real comparison** so far.
+**Early version (alpha).** The core works end to end and is fully tested without internet. It has been used on **real Google Gemini models** so far: one model swap and three setup changes.
 
 | Part | Status |
 | :--- | :--- |
@@ -329,13 +395,14 @@ SwapCheck spotted exactly the group that was broken and said **HOLD**. The full 
 | Human grading and judge agreement check | ✅ Done |
 | SHIP / HOLD / INCONCLUSIVE decision | ✅ Done |
 | Command-line tool | ✅ Done |
-| Connection to real AI models (with free-plan slowdown) | ✅ Done, used once on Gemini |
+| Connection to real AI models (with free-plan slowdown) | ✅ Done, used on Gemini |
+| Custom prompt per config (test prompts, not just models) | ✅ Done |
 | Automatic tests on GitHub | ✅ Done |
 | Web dashboard and database storage | ⏳ Not started |
 
 ## 🛣️ Known Limitations
 
-- **Only one real comparison so far**: two small Google models, without the judge. Don't assume anything about other models until you test them.
+- **Only tested on Google Gemini so far**: small Gemini models, without the judge, mostly one run per scenario. Don't assume anything about other models until you test them.
 - **The pretend AI is not a real AI.** It makes SwapCheck testable for free but says nothing about how real models behave.
 - **Only one kind of assistant.** The tests are about booking support. For a different assistant you'd write your own test conversations.
 - **70 tests is still a small number**, so the likely ranges are fairly wide. The test answers are written by hand from the rulebook. Please review them, because mistakes are possible.
@@ -444,7 +511,7 @@ Defaults: $\epsilon_{\text{overall}} = 0.05$, $\epsilon_{\text{cat}} = 0.10$. Ev
 | Verdict | Criteria |
 | :--- | :--- |
 | **`HOLD`** | Any of: $\Delta_{\text{upper}} < -\epsilon_{\text{overall}}$; at least one **new critical policy violation** (critical in a candidate trajectory on a scenario where the baseline had none); a powered category with $\Delta_{c,\text{upper}} < -\epsilon_{\text{cat}}$. |
-| **`SHIP`** | All of: $\Delta_{\text{lower}} \ge -\epsilon_{\text{overall}}$; interval width $\le 2\,\epsilon_{\text{overall}}$; at least `--min-scenarios` (50) paired scenarios and `--min-repetitions` (3); no new critical violations; every *powered* category has $\Delta_{c,\text{lower}} \ge -\epsilon_{\text{cat}}$. Categories with fewer than `--min-scenarios-per-category` (8) scenarios are `UNDERPOWERED` and do not block. |
+| **`SHIP`** | All of: $\Delta_{\text{lower}} \ge -\epsilon_{\text{overall}}$; interval width $\le 2\,\epsilon_{\text{overall}}$, unless $\Delta_{\text{lower}} \ge 0$ (the width only limits how precisely a near-tie must be measured; when even the lower bound shows no drop, it is waived); at least `--min-scenarios` (50) paired scenarios and `--min-repetitions` (3, or 1 when both models use temperature 0); no new critical violations; every *powered* category has $\Delta_{c,\text{lower}} \ge -\epsilon_{\text{cat}}$. Categories with fewer than `--min-scenarios-per-category` (8) scenarios are `UNDERPOWERED` and do not block. |
 | **`INCONCLUSIVE`** | Anything else. The report lists each reason under **Blockers**, plus $N_{\text{req}}$. |
 
 A trajectory passes when the deterministic and policy checks pass. The judge changes pass/fail only with `--judge-affects-pass`. Turn that on only after calibrating the judge against your own labels.
@@ -470,12 +537,12 @@ where $s_d^2$ is the sample variance of the $d_s$. This is a planning estimate, 
 | :--- | :---: | :--- |
 | `--baseline`, `--candidate`, `--suite` | required | Model configs and scenario directory |
 | `--judge` | none | Judge model config (must be a different model) |
-| `--runs` | 3 | Repetitions per scenario |
+| `--runs` | 3 (1 at temp 0) | Repetitions per scenario; 1 when both models use temperature 0 |
 | `--margin` | 0.05 | Overall margin $\epsilon_{\text{overall}}$ |
 | `--category-margin` | 0.10 | Per-category margin $\epsilon_{\text{cat}}$ |
 | `--min-scenarios` | 50 | Minimum paired scenarios |
 | `--min-scenarios-per-category` | 8 | Below this a category is `UNDERPOWERED` |
-| `--min-repetitions` | 3 | Minimum repetitions per scenario for SHIP |
+| `--min-repetitions` | 3 (1 at temp 0) | Minimum repetitions per scenario for SHIP |
 | `--bootstrap-resamples` | 2000 | Bootstrap resamples |
 | `--seed` | 0 | RNG seed for the bootstrap |
 | `--max-cost` | none | USD budget per config and for the judge |

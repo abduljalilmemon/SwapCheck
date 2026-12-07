@@ -1,0 +1,16 @@
+provider: litellm
+name: baseline-gemini-thinking
+model: gemini/gemini-3.5-flash-lite
+temperature: 0.0
+# Thinking tokens count toward the output limit, so this is higher than the plain 512.
+max_tokens: 2048
+api_key_env_var: GEMINI_API_KEY
+# Same model and built-in prompt as gemini_baseline.yaml, but the model may think
+# privately before answering or calling a tool. Compare the two to test thinking.
+# Free tier: no charge. Set real per-token prices here if you move to a paid key.
+cost_per_input_token: 0.0
+cost_per_output_token: 0.0
+# Free tier allows only a few requests per minute; lower this if you still get rate limited.
+requests_per_minute: 10
+extra_params:
+  reasoning_effort: low
