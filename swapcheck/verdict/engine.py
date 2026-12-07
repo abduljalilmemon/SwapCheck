@@ -170,6 +170,18 @@ class VerdictEngine:
                 "At least one powered category has a statistically significant degradation."
             )
 
+        # The width limit stops a wide interval from hiding a real drop when the two
+        # configs are roughly level. When even the lower bound shows no drop at all,
+        # a wide interval only says how much better the candidate is, so it is waived.
+        candidate_not_worse = overall.lower >= 0.0
+        precise_enough = overall.width <= 2 * self.epsilon_overall or candidate_not_worse
+        if candidate_not_worse and overall.width > 2 * self.epsilon_overall:
+            notes.append(
+                f"Interval width {overall.width:.3f} exceeds {2 * self.epsilon_overall:.2f}, "
+                f"but the lower bound {overall.lower:.3f} >= 0 shows no drop, so width "
+                "does not block."
+            )
+
         verdict: Literal["SHIP", "HOLD", "INCONCLUSIVE"] = "SHIP"
         powered_failures = [
             result
@@ -185,7 +197,7 @@ class VerdictEngine:
         elif (
             len(scenario_results) >= self.min_scenarios
             and overall.lower >= -self.epsilon_overall
-            and overall.width <= 2 * self.epsilon_overall
+            and precise_enough
             and all(
                 result.status in {"PASS", "UNDERPOWERED"}
                 for result in category_results.values()
@@ -207,7 +219,7 @@ class VerdictEngine:
             if (
                 len(scenario_results) >= self.min_scenarios
                 and overall.lower >= -self.epsilon_overall
-                and overall.width > 2 * self.epsilon_overall
+                and not precise_enough
             ):
                 blockers.append(
                     f"Overall interval too wide to establish non-inferiority: width "

@@ -102,10 +102,12 @@ flowchart TD
     Q3 -- No --> INC["🤔 INCONCLUSIVE<br/>+ how many more tests"]
     Q3 -- Yes --> Q4{"Even in the worst case, is it<br/>at most 5 points worse, and is<br/>every group of tests OK?"}
     Q4 -- No --> INC
-    Q4 -- Yes --> Q5{"Is the likely range<br/>narrow enough to trust?"}
+    Q4 -- Yes --> Q5{"Is the likely range narrow enough<br/>to trust, OR is even the worst<br/>case no worse than today?"}
     Q5 -- No --> INC
     Q5 -- Yes --> SHIP["✅ SHIP"]
 ```
+
+**Why check how wide the range is?** If the two models are about equal, a wide range like "8 points worse to 9 points better" could hide a real drop, so SwapCheck wants more evidence. But if the whole range is above zero, for example "11 to 33 points better", the new model is better either way, and the width only tells you *how much* better.
 
 **Why have a third answer?** With only "yes" or "no", a small, lucky test could push you into a bad switch. INCONCLUSIVE means "we can't tell yet". That's honest, and much safer than guessing.
 
@@ -465,7 +467,7 @@ Defaults: $\epsilon_{\text{overall}} = 0.05$, $\epsilon_{\text{cat}} = 0.10$. Ev
 | Verdict | Criteria |
 | :--- | :--- |
 | **`HOLD`** | Any of: $\Delta_{\text{upper}} < -\epsilon_{\text{overall}}$; at least one **new critical policy violation** (critical in a candidate trajectory on a scenario where the baseline had none); a powered category with $\Delta_{c,\text{upper}} < -\epsilon_{\text{cat}}$. |
-| **`SHIP`** | All of: $\Delta_{\text{lower}} \ge -\epsilon_{\text{overall}}$; interval width $\le 2\,\epsilon_{\text{overall}}$; at least `--min-scenarios` (50) paired scenarios and `--min-repetitions` (3, or 1 when both models use temperature 0); no new critical violations; every *powered* category has $\Delta_{c,\text{lower}} \ge -\epsilon_{\text{cat}}$. Categories with fewer than `--min-scenarios-per-category` (8) scenarios are `UNDERPOWERED` and do not block. |
+| **`SHIP`** | All of: $\Delta_{\text{lower}} \ge -\epsilon_{\text{overall}}$; interval width $\le 2\,\epsilon_{\text{overall}}$, unless $\Delta_{\text{lower}} \ge 0$ (the width only limits how precisely a near-tie must be measured; when even the lower bound shows no drop, it is waived); at least `--min-scenarios` (50) paired scenarios and `--min-repetitions` (3, or 1 when both models use temperature 0); no new critical violations; every *powered* category has $\Delta_{c,\text{lower}} \ge -\epsilon_{\text{cat}}$. Categories with fewer than `--min-scenarios-per-category` (8) scenarios are `UNDERPOWERED` and do not block. |
 | **`INCONCLUSIVE`** | Anything else. The report lists each reason under **Blockers**, plus $N_{\text{req}}$. |
 
 A trajectory passes when the deterministic and policy checks pass. The judge changes pass/fail only with `--judge-affects-pass`. Turn that on only after calibrating the judge against your own labels.

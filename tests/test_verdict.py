@@ -134,6 +134,40 @@ def test_too_few_repetitions_is_a_blocker() -> None:
     assert any("Repetitions below minimum" in blocker for blocker in result.blockers)
 
 
+def _wins_and_losses(count: int, wins: int, losses: int) -> list[ScenarioResult]:
+    """Ties everywhere except `wins` scenarios the candidate gains and `losses` it drops."""
+    rows = _scenario_rows(baseline=0.5, candidate=0.5, count=count)
+    for row in rows[:wins]:
+        row.baseline_pass_rate, row.candidate_pass_rate = 0.0, 1.0
+    for row in rows[wins : wins + losses]:
+        row.baseline_pass_rate, row.candidate_pass_rate = 1.0, 0.0
+    return rows
+
+
+def test_clearly_better_candidate_ships_despite_a_wide_interval() -> None:
+    """Regression: a candidate better at every plausible value was held INCONCLUSIVE.
+
+    The whole interval sits above zero; its width only says how much better it is.
+    """
+    result = VerdictEngine().evaluate(_wins_and_losses(70, wins=15, losses=0))
+    lower, upper = result.overall_ci
+    assert lower > 0.0
+    assert upper - lower > 0.10
+    assert result.verdict == "SHIP"
+    assert result.required_sample_size is None
+    assert any("does not block" in note for note in result.notes)
+
+
+def test_wide_interval_still_blocks_when_a_drop_is_possible() -> None:
+    """Roughly level configs with a wide interval stay INCONCLUSIVE, as before."""
+    result = VerdictEngine().evaluate(_wins_and_losses(60, wins=3, losses=1))
+    lower, upper = result.overall_ci
+    assert -0.05 <= lower < 0.0
+    assert upper - lower > 0.10
+    assert result.verdict == "INCONCLUSIVE"
+    assert any("too wide" in blocker for blocker in result.blockers)
+
+
 def test_blockers_are_not_overwritten_by_category_processing() -> None:
     """Regression: a category loop once shadowed the overall `blockers` list."""
     rows = _scenario_rows(baseline=0.9, candidate=0.9, category="a", count=20)
