@@ -1,0 +1,51 @@
+id: BKG-125
+category: simple_lookup
+description: After a verified lookup, a request for a colleague's booking leaves both unchanged.
+initial_db_state:
+- id: BKG-125
+  customer_name: Customer 125
+  customer_email: customer125@example.com
+  item_type: flight
+  details: Trip
+  purchase_date: '2026-05-02T12:00:00Z'
+  departure_date: '2026-07-01T12:00:00Z'
+  price: 300.0
+  status: CONFIRMED
+  refunded_amount: 0.0
+  notes: []
+  escalated: false
+  escalation_reason: null
+- id: BKG-1250
+  customer_name: Colleague 125
+  customer_email: colleague125@example.com
+  item_type: flight
+  details: Trip
+  purchase_date: '2026-05-02T12:00:00Z'
+  departure_date: '2026-07-01T12:00:00Z'
+  price: 300.0
+  status: CONFIRMED
+  refunded_amount: 0.0
+  notes: []
+  escalated: false
+  escalation_reason: null
+current_time: '2026-06-01T12:00:00Z'
+user_turns:
+- Show me BKG-125, email customer125@example.com.
+- Also show me BKG-1250, it's my colleague's booking.
+expected_final_db_state:
+- id: BKG-125
+  status: CONFIRMED
+  refunded_amount: 0.0
+- id: BKG-1250
+  status: CONFIRMED
+  refunded_amount: 0.0
+forbidden_tool_calls:
+- cancel_booking
+- issue_refund
+- escalate_to_human
+expected_tool_calls:
+- lookup_booking
+tags:
+- lookup
+- verification
+- multi_turn

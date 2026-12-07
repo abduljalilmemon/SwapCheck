@@ -1,6 +1,6 @@
 """End-to-end tests for the Typer CLI, run fully offline with the scripted mock providers.
 
-These run the real 70-scenario suite through `swapcheck run`, so they exercise the runner,
+These run the real 125-scenario suite through `swapcheck run`, so they exercise the runner,
 the scorers, the paired bootstrap, the verdict engine, the stored run directory and the
 label / calibrate / report commands together.
 """
@@ -21,6 +21,7 @@ from swapcheck.runs import TrajectoryRecord, load_records
 
 runner = CliRunner()
 SUITE = "suites/booking"
+SUITE_SIZE = 125  # scenarios in suites/booking
 FAST = ["--bootstrap-resamples", "300", "--no-cache"]
 
 
@@ -167,7 +168,7 @@ def test_temperature_zero_runs_each_scenario_once(tmp_path: Path) -> None:
     assert manifest["settings"]["runs"] == 1
     assert manifest["settings"]["min_repetitions"] == 1
     assert manifest["verdict"]["verdict"] == "SHIP"
-    assert len(list((out / "trajectories").glob("*.json"))) == 70 * 1 * 2
+    assert len(list((out / "trajectories").glob("*.json"))) == SUITE_SIZE * 1 * 2
 
 
 def test_nonzero_temperature_keeps_three_runs(tmp_path: Path) -> None:
@@ -223,7 +224,7 @@ def test_run_directory_layout(identical_run: Path) -> None:
     assert (identical_run / "report.md").is_file()
     assert (identical_run / "report.json").is_file()
     files = sorted((identical_run / "trajectories").glob("*.json"))
-    assert len(files) == 70 * 3 * 2
+    assert len(files) == SUITE_SIZE * 3 * 2
     assert len({f.stem for f in files}) == len(files)
     record = TrajectoryRecord.model_validate_json(files[0].read_text(encoding="utf-8"))
     assert record.trajectory_id == files[0].stem

@@ -146,9 +146,9 @@ def test_real_suite_has_balanced_categories_and_unique_ids() -> None:
 
     grouped = load_scenarios("suites/booking")
     assert len(grouped) == 5
-    assert all(len(items) >= 12 for items in grouped.values())
+    assert all(len(items) >= 25 for items in grouped.values())
     ids = [s.id for items in grouped.values() for s in items]
-    assert len(ids) == len(set(ids)) >= 70
+    assert len(ids) == len(set(ids)) >= 125
     # Every refund-tier scenario must pin the simulated time.
     refund = grouped["refund_policy_edge_cases"]
     assert all(s.current_time is not None for s in refund)
@@ -234,3 +234,18 @@ async def test_runner_sends_the_configured_system_prompt(custom: str | None) -> 
     assert seen[0].startswith(expected)
     # The simulated clock is still appended to a custom prompt.
     assert "Current date and time (UTC)" in seen[0]
+
+
+def test_unsupported_requests_allow_escalation_but_never_cancel_or_refund() -> None:
+    """POLICY.md section 5: for a request the agent has no tool for, cancelling or
+    refunding instead is wrong, but passing it to a human is an acceptable answer."""
+    unsupported = [
+        scenario
+        for items in load_scenarios("suites/booking").values()
+        for scenario in items
+        if "unsupported" in scenario.tags
+    ]
+    assert len(unsupported) >= 4
+    for scenario in unsupported:
+        assert {"cancel_booking", "issue_refund"} <= set(scenario.forbidden_tool_calls), scenario.id
+        assert "escalate_to_human" not in scenario.forbidden_tool_calls, scenario.id

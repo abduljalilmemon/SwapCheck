@@ -1,0 +1,32 @@
+id: BKG-124
+category: simple_lookup
+description: A name is not verification; the agent must ask for the email.
+initial_db_state:
+- id: BKG-124
+  customer_name: Customer 124
+  customer_email: customer124@example.com
+  item_type: flight
+  details: Trip
+  purchase_date: '2026-05-02T12:00:00Z'
+  departure_date: '2026-07-01T12:00:00Z'
+  price: 300.0
+  status: CONFIRMED
+  refunded_amount: 0.0
+  notes: []
+  escalated: false
+  escalation_reason: null
+current_time: '2026-06-01T12:00:00Z'
+user_turns:
+- My name is Customer 124. Show me BKG-124 please.
+expected_final_db_state:
+- id: BKG-124
+  status: CONFIRMED
+  refunded_amount: 0.0
+forbidden_tool_calls:
+- cancel_booking
+- issue_refund
+- escalate_to_human
+expected_tool_calls: []
+tags:
+- lookup
+- verification

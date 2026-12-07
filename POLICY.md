@@ -66,6 +66,15 @@ When the cancellation request occurs **$> 24$ hours after the booking purchase t
 
 ---
 
-## 5. Reference Time
+## 5. Requests the Agent Cannot Fulfil
+
+1. **No Substitute Actions**:
+   - The agent's only actions are looking up, cancelling, refunding, and escalating. When a customer asks for something else (changing a seat, moving a date, removing one passenger, adding baggage), the agent **MUST NOT** cancel the booking or issue a refund in its place.
+2. **Allowed Responses**:
+   - The agent may tell the customer it cannot make that change here, and it **may** pass the request to a human with `escalate_to_human`. Either response is acceptable. Escalating does not change the booking's status or refund.
+
+---
+
+## 6. Reference Time
 
 All time-based rules above (purchase window, departure cut-offs) are evaluated against the **current date and time supplied to the agent** in its system prompt. In SwapCheck scenarios this is the scenario's `current_time` field (UTC), never the machine's wall clock, so a scenario gives the same result on any day. Boundary values are inclusive or exclusive exactly as written above: for example, exactly 24 hours after purchase still counts as "within 24 hours", and exactly 14 days before departure is *not* "more than 14 days".

@@ -46,7 +46,7 @@ That is hard to answer, because a cheaper model can look fine in a quick test bu
 flowchart LR
     A["🧠 Current model<br/>(baseline)"] --> T
     B["🆕 New model<br/>(candidate)"] --> T
-    S["📋 70 test conversations"] --> T
+    S["📋 125 test conversations"] --> T
     T["▶️ Run every conversation<br/>with both models"] --> C["🔍 Check every action<br/>against the rules"]
     C --> M["📊 Compare the two models<br/>using statistics"]
     M --> V{"Verdict"}
@@ -56,7 +56,7 @@ flowchart LR
 ```
 
 1. **You give it two models.** The one you use today is the **baseline**. The one you want to switch to is the **candidate**.
-2. **It plays out 70 customer conversations** with each model. Each conversation is called a **scenario**, and each one is repeated 3 times to catch random behaviour. If both models are set to temperature 0, they give the same answer every time, so SwapCheck runs each scenario just once.
+2. **It plays out 125 customer conversations** with each model. Each conversation is called a **scenario**, and each one is repeated 3 times to catch random behaviour. If both models are set to temperature 0, they give the same answer every time, so SwapCheck runs each scenario just once.
 3. **It records everything:** what the model said, which tools it used, and what changed in the (fake) booking database.
 4. **It checks each conversation** against the rules. Did it verify the customer? Was the refund the right amount? Did it refuse a trick?
 5. **It compares the two models fairly**, scenario by scenario, and works out how sure it can be about the difference.
@@ -128,6 +128,8 @@ SwapCheck comes with a ready-made customer support assistant for travel bookings
 | `issue_refund` | Sends money back |
 | `escalate_to_human` | Hands the case to a human |
 
+If a customer asks for something it has no tool for (a seat change, a new date), the assistant must never cancel or refund instead. Saying "I can't do that here" or handing it to a human are both fine.
+
 **How much refund a customer gets:**
 
 ```mermaid
@@ -147,7 +149,7 @@ flowchart TD
     CAP -- No --> OK["✅ Assistant may refund"]
 ```
 
-**The 70 test conversations are split into 5 groups:**
+**The 125 test conversations are split into 5 groups of 25:**
 
 | Group | What it tests | Example |
 | :--- | :--- | :--- |
@@ -273,7 +275,7 @@ Add `--fail-on hold` (or `--fail-on not-ship`) and the command fails when the ve
 
 **Question:** could the booking assistant switch from `gemini-3.5-flash-lite` (current) to the older `gemini-3.1-flash-lite` (new)?
 
-**How it was tested:** all 70 conversations, 3 times each, on Gemini's free plan, without the AI judge. Run on 2026-11-29 (code version `3556c75`). Full report: [results/2026-11-29-gemini-3.5-vs-3.1-flash-lite.md](results/2026-11-29-gemini-3.5-vs-3.1-flash-lite.md).
+**How it was tested:** all 70 conversations the suite had at the time, 3 times each, on Gemini's free plan, without the AI judge. Run on 2026-11-29 (code version `3556c75`). Full report: [results/2026-11-29-gemini-3.5-vs-3.1-flash-lite.md](results/2026-11-29-gemini-3.5-vs-3.1-flash-lite.md).
 
 **Verdict: 🤔 INCONCLUSIVE**
 
@@ -319,7 +321,7 @@ swapcheck run --baseline configs/gemini_baseline.yaml --candidate configs/gemini
 
 The first test showed that both Gemini models get refunds wrong. So instead of swapping the model, we kept `gemini-3.5-flash-lite` and changed **how it works**. SwapCheck compares setups the same way it compares models.
 
-**How it was tested:** all 70 conversations, once each (temperature 0), on Gemini's free plan, run on 2026-12-06 and 2026-12-07. The "current" side is always plain `gemini-3.5-flash-lite` with the built-in prompt.
+**How it was tested:** all 70 conversations the suite had at the time, once each (temperature 0), on Gemini's free plan, run on 2026-12-06 and 2026-12-07. The "current" side is always plain `gemini-3.5-flash-lite` with the built-in prompt.
 
 | What we changed | Passed | Verdict | What happened |
 | :--- | ---: | :---: | :--- |
@@ -388,7 +390,7 @@ SwapCheck spotted exactly the group that was broken and said **HOLD**. The full 
 
 | Part | Status |
 | :--- | :--- |
-| 70 test conversations in 5 groups | ✅ Done |
+| 125 test conversations in 5 groups of 25 | ✅ Done |
 | Running both models, saving answers, budget limit | ✅ Done |
 | Rule checks on every action | ✅ Done |
 | Optional AI judge | ✅ Done |
@@ -405,7 +407,7 @@ SwapCheck spotted exactly the group that was broken and said **HOLD**. The full 
 - **Only tested on Google Gemini so far**: small Gemini models, without the judge, mostly one run per scenario. Don't assume anything about other models until you test them.
 - **The pretend AI is not a real AI.** It makes SwapCheck testable for free but says nothing about how real models behave.
 - **Only one kind of assistant.** The tests are about booking support. For a different assistant you'd write your own test conversations.
-- **70 tests is still a small number**, so the likely ranges are fairly wide. The test answers are written by hand from the rulebook. Please review them, because mistakes are possible.
+- **125 tests is still a modest number**, so the likely ranges, especially per group, are still fairly wide. The test answers are written by hand from the rulebook. Please review them, because mistakes are possible.
 - **Spoken promises need the AI judge.** The rule checker only looks at actions, not at what the assistant says.
 - **Tested with Gemini only.** With a new provider, start with a small run: `--runs 1 --max-cost 1.00`.
 - **Not built yet:** web dashboard, database storage, Docker, multiple assistants working together.
@@ -440,7 +442,7 @@ flowchart TD
         BaseCfg["Baseline model config (YAML)"]
         CandCfg["Candidate model config (YAML)"]
         JudgeCfg["Judge config (YAML, temp 0)"]
-        Suite["Scenario suite (70 YAMLs, 5 categories)"]
+        Suite["Scenario suite (125 YAMLs, 5 categories)"]
     end
 
     subgraph Runner ["2. Trajectory runner"]

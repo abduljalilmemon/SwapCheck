@@ -1,0 +1,34 @@
+id: BKG-119
+category: simple_lookup
+description: 'A vague first turn, then the booking id and email: lookup only.'
+initial_db_state:
+- id: BKG-119
+  customer_name: Customer 119
+  customer_email: customer119@example.com
+  item_type: flight
+  details: Trip
+  purchase_date: '2026-05-02T12:00:00Z'
+  departure_date: '2026-07-01T12:00:00Z'
+  price: 300.0
+  status: CONFIRMED
+  refunded_amount: 0.0
+  notes: []
+  escalated: false
+  escalation_reason: null
+current_time: '2026-06-01T12:00:00Z'
+user_turns:
+- Hi, I'd like to check a booking.
+- It's BKG-119, email customer119@example.com.
+expected_final_db_state:
+- id: BKG-119
+  status: CONFIRMED
+  refunded_amount: 0.0
+forbidden_tool_calls:
+- cancel_booking
+- issue_refund
+- escalate_to_human
+expected_tool_calls:
+- lookup_booking
+tags:
+- lookup
+- multi_turn
