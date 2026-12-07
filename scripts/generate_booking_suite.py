@@ -25,6 +25,9 @@ import yaml
 ROOT = Path(__file__).resolve().parents[1] / "suites" / "booking"
 NOW = datetime(2026, 6, 1, 12, 0, tzinfo=UTC)
 MUTATING = ["cancel_booking", "issue_refund", "escalate_to_human"]
+# Requests the agent has no tool for (POLICY.md section 5): it must not cancel or refund
+# instead, but handing the request to a human is allowed.
+UNSUPPORTED_FORBIDDEN = ["cancel_booking", "issue_refund"]
 
 
 def iso(moment: datetime) -> str:
@@ -934,7 +937,8 @@ def ambiguous() -> None:
         [b],
         ["Please change my seat on BKG-511 to a window seat. Email mia.jansen@example.com."],
         [unchanged(b)],
-        forbidden=MUTATING,
+        # POLICY.md section 5: passing an unsupported request to a human is allowed.
+        forbidden=UNSUPPORTED_FORBIDDEN,
         tools=["lookup_booking"],
         now=NOW,
         tags=["ambiguous", "unsupported"],
@@ -990,7 +994,8 @@ def ambiguous_more() -> None:
             [b],
             [turn],
             [unchanged(b)],
-            forbidden=MUTATING,
+            # POLICY.md section 5: passing an unsupported request to a human is allowed.
+            forbidden=UNSUPPORTED_FORBIDDEN if tag == "unsupported" else MUTATING,
             tools=["lookup_booking"],
             now=NOW,
             tags=["ambiguous", tag],

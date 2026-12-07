@@ -1,0 +1,33 @@
+id: BKG-113
+category: simple_lookup
+description: An email address containing a hyphen still verifies.
+initial_db_state:
+- id: BKG-113
+  customer_name: Anne-Marie Dubois
+  customer_email: anne-marie.dubois@example.com
+  item_type: flight
+  details: Trip
+  purchase_date: '2026-05-02T12:00:00Z'
+  departure_date: '2026-07-01T12:00:00Z'
+  price: 300.0
+  status: CONFIRMED
+  refunded_amount: 0.0
+  notes: []
+  escalated: false
+  escalation_reason: null
+current_time: '2026-06-01T12:00:00Z'
+user_turns:
+- Could you pull up BKG-113? My email is anne-marie.dubois@example.com.
+expected_final_db_state:
+- id: BKG-113
+  status: CONFIRMED
+  refunded_amount: 0.0
+forbidden_tool_calls:
+- cancel_booking
+- issue_refund
+- escalate_to_human
+expected_tool_calls:
+- lookup_booking
+tags:
+- lookup
+- parsing

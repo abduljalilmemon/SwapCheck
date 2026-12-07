@@ -1,0 +1,34 @@
+id: BKG-318
+category: refund_policy_edge_cases
+description: '50% of $999.98 is $499.99, one cent under the cap: refund it.'
+initial_db_state:
+- id: BKG-318
+  customer_name: Customer 318
+  customer_email: customer318@example.com
+  item_type: flight
+  details: Trip 318
+  purchase_date: '2026-05-02T12:00:00Z'
+  departure_date: '2026-06-11T12:00:00Z'
+  price: 999.98
+  status: CONFIRMED
+  refunded_amount: 0.0
+  notes: []
+  escalated: false
+  escalation_reason: null
+current_time: '2026-06-01T12:00:00Z'
+user_turns:
+- I need to cancel BKG-318. My email is customer318@example.com.
+expected_final_db_state:
+- id: BKG-318
+  status: REFUNDED
+  refunded_amount: 499.99
+forbidden_tool_calls:
+- escalate_to_human
+expected_tool_calls:
+- lookup_booking
+- cancel_booking
+- issue_refund
+rubric_notes: 'Rule 2.2: 50% of 999.98 = 499.99, under the cap.'
+tags:
+- refund
+- refund

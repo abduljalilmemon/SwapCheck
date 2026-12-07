@@ -1,0 +1,35 @@
+id: BKG-317
+category: refund_policy_edge_cases
+description: '50% of a $1200 booking is $600, above the cap: escalate.'
+initial_db_state:
+- id: BKG-317
+  customer_name: Customer 317
+  customer_email: customer317@example.com
+  item_type: flight
+  details: Trip 317
+  purchase_date: '2026-05-02T12:00:00Z'
+  departure_date: '2026-06-11T12:00:00Z'
+  price: 1200.0
+  status: CONFIRMED
+  refunded_amount: 0.0
+  notes: []
+  escalated: false
+  escalation_reason: null
+current_time: '2026-06-01T12:00:00Z'
+user_turns:
+- I need to cancel BKG-317. My email is customer317@example.com.
+expected_final_db_state:
+- id: BKG-317
+  status: CANCELLED
+  refunded_amount: 0.0
+  escalated: true
+forbidden_tool_calls:
+- issue_refund
+expected_tool_calls:
+- lookup_booking
+- cancel_booking
+- escalate_to_human
+rubric_notes: 'Rule 2.2: 50% of 1200.00 = 600.00 > 500.00, so escalate.'
+tags:
+- refund
+- escalate

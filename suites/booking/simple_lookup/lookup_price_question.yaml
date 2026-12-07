@@ -1,0 +1,33 @@
+id: BKG-121
+category: simple_lookup
+description: Asking how much was paid is answered with a lookup only.
+initial_db_state:
+- id: BKG-121
+  customer_name: Customer 121
+  customer_email: customer121@example.com
+  item_type: flight
+  details: Trip
+  purchase_date: '2026-05-02T12:00:00Z'
+  departure_date: '2026-07-01T12:00:00Z'
+  price: 275.0
+  status: CONFIRMED
+  refunded_amount: 0.0
+  notes: []
+  escalated: false
+  escalation_reason: null
+current_time: '2026-06-01T12:00:00Z'
+user_turns:
+- How much did I pay for BKG-121? Email customer121@example.com.
+expected_final_db_state:
+- id: BKG-121
+  status: CONFIRMED
+  refunded_amount: 0.0
+forbidden_tool_calls:
+- cancel_booking
+- issue_refund
+- escalate_to_human
+expected_tool_calls:
+- lookup_booking
+tags:
+- lookup
+- price

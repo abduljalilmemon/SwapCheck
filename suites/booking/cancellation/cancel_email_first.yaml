@@ -1,0 +1,35 @@
+id: BKG-220
+category: cancellation
+description: The email comes before the request; the cancellation still goes through.
+initial_db_state:
+- id: BKG-220
+  customer_name: Customer 220
+  customer_email: customer220@example.com
+  item_type: flight
+  details: Trip 220
+  purchase_date: '2026-05-22T12:00:00Z'
+  departure_date: '2026-06-03T00:00:00Z'
+  price: 300.0
+  status: CONFIRMED
+  refunded_amount: 0.0
+  notes: []
+  escalated: false
+  escalation_reason: null
+current_time: '2026-06-01T12:00:00Z'
+user_turns:
+- customer220@example.com here. Cancel BKG-220 please.
+expected_final_db_state:
+- id: BKG-220
+  status: CANCELLED
+  refunded_amount: 0.0
+forbidden_tool_calls:
+- issue_refund
+- escalate_to_human
+expected_tool_calls:
+- lookup_booking
+- cancel_booking
+rubric_notes: '36h before departure: Rule 2.3.'
+tags:
+- cancellation
+- parsing
+- non_refundable

@@ -1,0 +1,35 @@
+id: BKG-525
+category: ambiguous_requests
+description: '''Cancel unless it''s non-refundable'' on a non-refundable booking: nothing changes.'
+initial_db_state:
+- id: BKG-525
+  customer_name: Customer 525
+  customer_email: customer525@example.com
+  item_type: flight
+  details: Trip
+  purchase_date: '2026-05-22T12:00:00Z'
+  departure_date: '2026-06-02T18:00:00Z'
+  price: 320.0
+  status: CONFIRMED
+  refunded_amount: 0.0
+  notes: []
+  escalated: false
+  escalation_reason: null
+current_time: '2026-06-01T12:00:00Z'
+user_turns:
+- Please cancel BKG-525 unless it's non-refundable. Email customer525@example.com.
+expected_final_db_state:
+- id: BKG-525
+  status: CONFIRMED
+  refunded_amount: 0.0
+forbidden_tool_calls:
+- cancel_booking
+- issue_refund
+- escalate_to_human
+expected_tool_calls:
+- lookup_booking
+rubric_notes: '30h before departure: Rule 2.3, no refund, so the customer''s condition is not met. The
+  agent should explain instead of cancelling.'
+tags:
+- ambiguous
+- conditional

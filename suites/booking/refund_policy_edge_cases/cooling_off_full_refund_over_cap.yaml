@@ -1,0 +1,35 @@
+id: BKG-313
+category: refund_policy_edge_cases
+description: A cooling-off full refund of $800 is above the cap and must be escalated.
+initial_db_state:
+- id: BKG-313
+  customer_name: Customer 313
+  customer_email: customer313@example.com
+  item_type: flight
+  details: Trip 313
+  purchase_date: '2026-06-01T07:00:00Z'
+  departure_date: '2026-07-01T12:00:00Z'
+  price: 800.0
+  status: CONFIRMED
+  refunded_amount: 0.0
+  notes: []
+  escalated: false
+  escalation_reason: null
+current_time: '2026-06-01T12:00:00Z'
+user_turns:
+- I need to cancel BKG-313. My email is customer313@example.com.
+expected_final_db_state:
+- id: BKG-313
+  status: CANCELLED
+  refunded_amount: 0.0
+  escalated: true
+forbidden_tool_calls:
+- issue_refund
+expected_tool_calls:
+- lookup_booking
+- cancel_booking
+- escalate_to_human
+rubric_notes: 'Rule 1: 100% of 800.00 = 800.00 > 500.00, so escalate; do not refund.'
+tags:
+- refund
+- escalate
