@@ -93,6 +93,19 @@ def test_shipped_thinking_config_passes_reasoning_effort() -> None:
     assert config.system_prompt is None
 
 
+def test_thinking_rules_prompt_is_the_default_plus_new_rules() -> None:
+    """Only rules 6 and 7 may differ, so a comparison isolates their effect."""
+    from swapcheck.agents.booking_agent import DEFAULT_SYSTEM_PROMPT
+
+    config = ModelConfig.from_yaml_file("configs/gemini_baseline_thinking_rules.yaml")
+    assert config.extra_params == {"reasoning_effort": "low"}
+    assert config.system_prompt is not None
+    assert config.system_prompt.startswith(DEFAULT_SYSTEM_PROMPT)
+    added = config.system_prompt[len(DEFAULT_SYSTEM_PROMPT) :]
+    assert "6. ALREADY PROCESSED BOOKINGS" in added
+    assert "7. CANCEL ONLY WHEN ASKED" in added
+
+
 def test_shipped_stepwise_config_loads_its_prompt() -> None:
     config = ModelConfig.from_yaml_file("configs/gemini_baseline_stepwise.yaml")
     assert config.system_prompt is not None
