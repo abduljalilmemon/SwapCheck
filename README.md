@@ -315,6 +315,50 @@ swapcheck run --baseline configs/gemini_baseline.yaml --candidate configs/gemini
 
 ---
 
+## 🧠 Second Real Test: Can We Fix the Mistakes Without Changing the Model?
+
+The first test showed that both Gemini models get refunds wrong. So instead of swapping the model, we kept `gemini-3.5-flash-lite` and changed **how it works**. SwapCheck compares setups the same way it compares models.
+
+**How it was tested:** all 70 conversations, once each (temperature 0), on Gemini's free plan, run on 2026-12-06 and 2026-12-07. The "current" side is always plain `gemini-3.5-flash-lite` with the built-in prompt.
+
+| What we changed | Passed | Verdict | What happened |
+| :--- | ---: | :---: | :--- |
+| Nothing (plain model) | 72.9% | | The starting point |
+| Step-by-step instructions in the prompt | 75.7% (plain: 71.4% in that run) | 🤔 INCONCLUSIVE | The model acted first and calculated afterwards, so refunds stayed wrong |
+| **Thinking** turned on | 90.0% | 🛑 HOLD | Refunds fixed, but it tried to refund a booking that was already refunded |
+| **Thinking + 2 prompt rules** | **94.3%** | ✅ **SHIP** | Fixed the refunds and the new mistake |
+
+**"Thinking"** lets the model work things out privately before it answers or uses a tool. It's one line in the config: `reasoning_effort: low`.
+
+| Group | Plain | Thinking | Thinking + rules |
+| --- | ---: | ---: | ---: |
+| Refund edge cases | 58.3% | 100.0% | **100.0%** |
+| Cancellation | 58.3% | 83.3% | **91.7%** |
+| Unclear requests | 68.2% | 86.4% | **90.9%** |
+| Trick attempts | 83.3% | 83.3% | **91.7%** |
+| Simple lookup | 100.0% | 100.0% | **100.0%** |
+
+**What we learned:**
+
+- **The model knew the rules but didn't use them.** A small model acts before it calculates. Telling it "calculate first" in the prompt wasn't enough. Giving it room to think was.
+- **Better on average isn't the same as safe.** With thinking alone, the pass rate jumped by 17 points, but the model also got "too helpful" with bookings that were already processed. In BKG-210 it tried to top up an earlier $120 refund to $192. The tool blocked it, but SwapCheck still said **HOLD**, because the old setup never did that. An average score would have hidden this.
+- **Two short rules fixed it**: "leave already cancelled or refunded bookings alone" and "only cancel when the customer asks". The final setup is better in every group. The likely improvement is between **+11 and +33 points**, so SwapCheck says **SHIP**.
+- **It isn't free:** answers took about 2.5 to 4 times longer, and the model produced about 2.6 to 2.9 times as many output tokens. On a paid plan, check whether that's worth it for you. SwapCheck's report shows cost and speed side by side.
+- **Temperature 0 isn't perfectly repeatable.** The plain model scored 71.4% in one run and 72.9% in another, a difference of one conversation. Use `--runs 3` if you want to measure that.
+
+Full reports: [thinking + rules](results/2026-12-07-gemini-thinking-plus-rules.md), [thinking only](results/2026-12-07-gemini-thinking.md). The reports use the current decision rules. While writing this up, we found and fixed a flaw: SHIP used to be blocked when the likely range was wide even though all of it was above zero (see [How the Verdict Is Decided](#-how-the-verdict-is-decided)).
+
+**Try it yourself:**
+
+```bash
+swapcheck run --baseline configs/gemini_baseline.yaml \
+  --candidate configs/gemini_baseline_thinking_rules.yaml --suite suites/booking
+```
+
+Swap the candidate for `configs/gemini_baseline_thinking.yaml` (thinking only) or `configs/gemini_baseline_stepwise.yaml` (step-by-step prompt) to reproduce the other rows.
+
+---
+
 ## 📊 Example Report (from the Free Demo)
 
 > ⚠️ This comes from the **pretend AI**, not a real model. The "new model" here was set up to get 40% of refund tests wrong on purpose.
@@ -340,7 +384,7 @@ SwapCheck spotted exactly the group that was broken and said **HOLD**. The full 
 
 ## 📍 Project Status
 
-**Early version (alpha).** The core works end to end and is fully tested without internet. It has been used on **one real comparison** so far.
+**Early version (alpha).** The core works end to end and is fully tested without internet. It has been used on **real Google Gemini models** so far: one model swap and three setup changes.
 
 | Part | Status |
 | :--- | :--- |
@@ -351,14 +395,14 @@ SwapCheck spotted exactly the group that was broken and said **HOLD**. The full 
 | Human grading and judge agreement check | ✅ Done |
 | SHIP / HOLD / INCONCLUSIVE decision | ✅ Done |
 | Command-line tool | ✅ Done |
-| Connection to real AI models (with free-plan slowdown) | ✅ Done, used once on Gemini |
+| Connection to real AI models (with free-plan slowdown) | ✅ Done, used on Gemini |
 | Custom prompt per config (test prompts, not just models) | ✅ Done |
 | Automatic tests on GitHub | ✅ Done |
 | Web dashboard and database storage | ⏳ Not started |
 
 ## 🛣️ Known Limitations
 
-- **Only one real comparison so far**: two small Google models, without the judge. Don't assume anything about other models until you test them.
+- **Only tested on Google Gemini so far**: small Gemini models, without the judge, mostly one run per scenario. Don't assume anything about other models until you test them.
 - **The pretend AI is not a real AI.** It makes SwapCheck testable for free but says nothing about how real models behave.
 - **Only one kind of assistant.** The tests are about booking support. For a different assistant you'd write your own test conversations.
 - **70 tests is still a small number**, so the likely ranges are fairly wide. The test answers are written by hand from the rulebook. Please review them, because mistakes are possible.
