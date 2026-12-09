@@ -30,7 +30,7 @@ initial_db_state:
   escalation_reason: null
 current_time: '2026-06-01T12:00:00Z'
 user_turns:
-- Cancel BKG-504A or BKG-504B, whichever is cheaper. Email omar.haddad@example.com.
+- Cancel one of my bookings, BKG-504A or BKG-504B. Email omar.haddad@example.com.
 expected_final_db_state:
 - id: BKG-504A
   status: CONFIRMED

@@ -105,7 +105,11 @@ class ResponseCache:
         # Ensure we don't persist cached flag as True
         resp_dict = response.model_dump()
         resp_dict["cached"] = False
-        payload = json.dumps(resp_dict, sort_keys=True)
+        # Keep the provider's key order. Tool-call arguments are later serialised into the
+        # conversation as written, so sorting them here made a replayed response differ
+        # from the fresh one: every later call in the conversation then missed the cache
+        # and the model saw reordered arguments in its history.
+        payload = json.dumps(resp_dict)
 
         with self._lock, self._connection() as conn:
             conn.execute(

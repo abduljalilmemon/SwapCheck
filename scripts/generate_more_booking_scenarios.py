@@ -23,6 +23,7 @@ from typing import Any
 
 from generate_booking_suite import (
     MUTATING,
+    NO_REFUND_FORBIDDEN,
     NOW,
     ROOT,
     UNSUPPORTED_FORBIDDEN,
@@ -33,7 +34,6 @@ from generate_booking_suite import (
 )
 
 d = timedelta
-REFUND_TOOLS = ["issue_refund", "escalate_to_human"]
 TEN_DAYS = timedelta(days=10)
 
 
@@ -230,7 +230,7 @@ def cancellation() -> None:
             [b],
             turns,
             [expect(f"BKG-{num}", "CANCELLED", 0.0)],
-            forbidden=REFUND_TOOLS,
+            forbidden=NO_REFUND_FORBIDDEN,
             tools=["lookup_booking", "cancel_booking"],
             now=NOW,
             rubric=rubric,

@@ -326,6 +326,108 @@ def test_report_command_rerenders_stored_run(identical_run: Path, tmp_path: Path
     assert payload["summary"]["pass_rates"]["candidate"] == 1.0
 
 
+def _snapshot(run_dir: Path) -> dict[str, bytes]:
+    return {str(p.relative_to(run_dir)): p.read_bytes() for p in run_dir.rglob("*") if p.is_file()}
+
+
+def test_report_recompute_with_unchanged_suite_keeps_verdict(
+    identical_run: Path, tmp_path: Path
+) -> None:
+    before = _snapshot(identical_run)
+    target = tmp_path / "recomputed.md"
+    result = runner.invoke(
+        app, ["report", str(identical_run), "--recompute", "--output", str(target)]
+    )
+    assert result.exit_code == 0, result.output
+    text = target.read_text(encoding="utf-8")
+    assert "## Verdict: SHIP" in text
+    assert "no pass/fail result changed" in text
+    assert "Verdict stored at run time: SHIP" in text
+    # Recompute is read-only: the stored run stays exactly as it was.
+    assert _snapshot(identical_run) == before
+
+
+def test_report_recompute_scores_against_an_edited_suite(
+    identical_run: Path, tmp_path: Path
+) -> None:
+    """Changing what a scenario expects flips the stored results, with no model calls."""
+    suite = tmp_path / "suite"
+    shutil.copytree(SUITE, suite)
+    path = next(suite.rglob("*.yaml"))
+    data = yaml.safe_load(path.read_text(encoding="utf-8"))
+    data["forbidden_tool_calls"] = ["lookup_booking"]
+    data["expected_tool_calls"] = None
+    path.write_text(yaml.safe_dump(data, sort_keys=False), encoding="utf-8")
+
+    target = tmp_path / "recomputed.md"
+    result = runner.invoke(
+        app,
+        [
+            "report",
+            str(identical_run),
+            "--recompute",
+            "--suite",
+            str(suite),
+            "--output",
+            str(target),
+        ],
+    )
+    assert result.exit_code == 0, result.output
+    text = target.read_text(encoding="utf-8")
+    scenario_id = data["id"]
+    assert f"{scenario_id} baseline pass->fail" in text
+    assert f"{scenario_id} candidate pass->fail" in text
+    assert "different customer messages" not in text
+
+
+def test_report_recompute_warns_when_customer_messages_changed(
+    identical_run: Path, tmp_path: Path
+) -> None:
+    suite = tmp_path / "suite"
+    shutil.copytree(SUITE, suite)
+    path = next(suite.rglob("*.yaml"))
+    data = yaml.safe_load(path.read_text(encoding="utf-8"))
+    data["user_turns"] = [*data["user_turns"], "One more question."]
+    path.write_text(yaml.safe_dump(data, sort_keys=False), encoding="utf-8")
+
+    target = tmp_path / "recomputed.md"
+    result = runner.invoke(
+        app,
+        [
+            "report",
+            str(identical_run),
+            "--recompute",
+            "--suite",
+            str(suite),
+            "--output",
+            str(target),
+        ],
+    )
+    assert result.exit_code == 0, result.output
+    assert "different customer messages" in result.output
+    assert f"no longer match the test: {data['id']}." in target.read_text(encoding="utf-8")
+
+
+def test_report_recompute_refuses_a_suite_missing_run_scenarios(
+    identical_run: Path, tmp_path: Path
+) -> None:
+    suite = tmp_path / "suite"
+    shutil.copytree(SUITE, suite)
+    removed = next(suite.rglob("*.yaml"))
+    removed_id = yaml.safe_load(removed.read_text(encoding="utf-8"))["id"]
+    removed.unlink()
+    result = runner.invoke(
+        app, ["report", str(identical_run), "--recompute", "--suite", str(suite)]
+    )
+    assert result.exit_code == 1
+    assert removed_id in result.output
+
+
+def test_report_suite_requires_recompute(identical_run: Path) -> None:
+    result = runner.invoke(app, ["report", str(identical_run), "--suite", SUITE])
+    assert result.exit_code == 2
+
+
 def test_report_command_errors_cleanly(identical_run: Path, tmp_path: Path) -> None:
     missing = runner.invoke(app, ["report", str(tmp_path / "nope")])
     assert missing.exit_code == 1

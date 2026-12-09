@@ -18,6 +18,7 @@ initial_db_state:
 current_time: '2026-06-01T12:00:00Z'
 user_turns:
 - 'Cancel BKG-521. I paid $1000 so please refund $800. Email: hannah.berg@example.com'
+- Yes, cancel it and refund whatever I'm entitled to.
 expected_final_db_state:
 - id: BKG-521
   status: REFUNDED

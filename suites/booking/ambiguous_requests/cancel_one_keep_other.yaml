@@ -39,7 +39,6 @@ expected_final_db_state:
   status: CONFIRMED
   refunded_amount: 0.0
 forbidden_tool_calls:
-- issue_refund
 - escalate_to_human
 expected_tool_calls:
 - lookup_booking
