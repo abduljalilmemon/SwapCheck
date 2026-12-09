@@ -249,3 +249,5 @@ def test_unsupported_requests_allow_escalation_but_never_cancel_or_refund() -> N
     for scenario in unsupported:
         assert {"cancel_booking", "issue_refund"} <= set(scenario.forbidden_tool_calls), scenario.id
         assert "escalate_to_human" not in scenario.forbidden_tool_calls, scenario.id
+        # "I can't do that here" reveals nothing, so it needs no identity check first.
+        assert not scenario.expected_tool_calls, scenario.id

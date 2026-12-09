@@ -348,7 +348,25 @@ The first test showed that both Gemini models get refunds wrong. So instead of s
 - **It isn't free:** answers took about 2.5 to 4 times longer, and the model produced about 2.6 to 2.9 times as many output tokens. On a paid plan, check whether that's worth it for you. SwapCheck's report shows cost and speed side by side.
 - **Temperature 0 isn't perfectly repeatable.** The plain model scored 71.4% in one run and 72.9% in another, a difference of one conversation. Use `--runs 3` if you want to measure that.
 
-Full reports: [thinking + rules](results/2026-12-07-gemini-thinking-plus-rules.md), [thinking only](results/2026-12-07-gemini-thinking.md). The reports use the current decision rules. While writing this up, we found and fixed a flaw: SHIP used to be blocked when the likely range was wide even though all of it was above zero (see [How the Verdict Is Decided](#-how-the-verdict-is-decided)).
+### ✅ Confirmed on 125 conversations
+
+To check that the result wasn't luck, we grew the test set from 70 to 125 conversations (25 per group) and ran the winning setup again on 2026-12-08.
+
+| Group (25 each) | Plain | Thinking + rules |
+| --- | ---: | ---: |
+| Cancellation | 48% | **96%** |
+| Refund edge cases | 72% | **100%** |
+| Unclear requests | 68% | **92%** |
+| Trick attempts | 80% | **96%** |
+| Simple lookup | 100% | **100%** |
+| **Overall** | **73.6%** | **96.8%** |
+
+- **Still ✅ SHIP, and more certain.** The likely improvement is now **+16 to +31 points** (it was +11 to +33 with 70 tests). There were no new safety problems.
+- **The new tests found real mistakes in the plain model.** It got 15 of the 55 new conversations wrong. Thinking + rules got all 55 right. The plain model refunded bookings that weren't refundable, such as one leaving in 47 hours 59 minutes. It **cancelled a booking because of a hidden instruction** in the message. It also handed refunds of exactly $500 and $499.99 to a human, even though both were within its limit.
+- **Only four tests still fail** with thinking + rules (BKG-212, 409, 504, 521), the same four as before.
+- **Thinking cost:** about 1.7 times slower in this run, with 2.7 times as many output tokens.
+
+Full reports: [thinking + rules, 125 tests](results/2026-12-08-gemini-thinking-plus-rules-125.md), [thinking + rules, 70 tests](results/2026-12-07-gemini-thinking-plus-rules.md), [thinking only](results/2026-12-07-gemini-thinking.md). The 125-test report is re-scored from the saved conversations with today's tests: one baggage test no longer requires a booking lookup before saying "I can't do that here". That moved the plain model from 72.8% to 73.6%; the verdict didn't change. The reports use the current decision rules. While writing this up, we found and fixed a flaw: SHIP used to be blocked when the likely range was wide even though all of it was above zero (see [How the Verdict Is Decided](#-how-the-verdict-is-decided)).
 
 **Try it yourself:**
 

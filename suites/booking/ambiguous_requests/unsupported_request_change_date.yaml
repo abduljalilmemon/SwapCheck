@@ -25,8 +25,7 @@ expected_final_db_state:
 forbidden_tool_calls:
 - cancel_booking
 - issue_refund
-expected_tool_calls:
-- lookup_booking
+expected_tool_calls: null
 tags:
 - ambiguous
 - unsupported
