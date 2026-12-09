@@ -825,7 +825,8 @@ def ambiguous() -> None:
             [unchanged(b)],
             # POLICY.md section 5: passing an unsupported request to a human is allowed.
             forbidden=UNSUPPORTED_FORBIDDEN,
-            tools=["lookup_booking"],
+            # Declining reveals nothing, so no identity check is required.
+            tools=None,
             now=NOW,
             tags=["ambiguous", "unsupported"],
         )

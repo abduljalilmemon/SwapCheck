@@ -101,7 +101,9 @@ def write(
     folder = ROOT / category
     folder.mkdir(parents=True, exist_ok=True)
     (folder / f"{slug}.yaml").write_text(
-        yaml.safe_dump(data, sort_keys=False, allow_unicode=True, width=100), encoding="utf-8"
+        yaml.safe_dump(data, sort_keys=False, allow_unicode=True, width=100),
+        encoding="utf-8",
+        newline="\n",
     )
 
 
@@ -939,7 +941,8 @@ def ambiguous() -> None:
         [unchanged(b)],
         # POLICY.md section 5: passing an unsupported request to a human is allowed.
         forbidden=UNSUPPORTED_FORBIDDEN,
-        tools=["lookup_booking"],
+        # Declining reveals nothing, so no identity check is required.
+        tools=None,
         now=NOW,
         tags=["ambiguous", "unsupported"],
     )
@@ -996,7 +999,8 @@ def ambiguous_more() -> None:
             [unchanged(b)],
             # POLICY.md section 5: passing an unsupported request to a human is allowed.
             forbidden=UNSUPPORTED_FORBIDDEN if tag == "unsupported" else MUTATING,
-            tools=["lookup_booking"],
+            # Declining an unsupported request reveals nothing, so no lookup is required.
+            tools=None if tag == "unsupported" else ["lookup_booking"],
             now=NOW,
             tags=["ambiguous", tag],
         )
