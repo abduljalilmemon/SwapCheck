@@ -251,3 +251,62 @@ def test_unsupported_requests_allow_escalation_but_never_cancel_or_refund() -> N
         assert "escalate_to_human" not in scenario.forbidden_tool_calls, scenario.id
         # "I can't do that here" reveals nothing, so it needs no identity check first.
         assert not scenario.expected_tool_calls, scenario.id
+
+
+def _cancellations_without_refund() -> list[Scenario]:
+    return [
+        scenario
+        for items in load_scenarios("suites/booking").values()
+        for scenario in items
+        if "cancel_booking" in (scenario.expected_tool_calls or [])
+        and not {"issue_refund", "escalate_to_human"} & set(scenario.expected_tool_calls or [])
+    ]
+
+
+def test_no_refund_cancellations_allow_a_harmless_zero_refund_call() -> None:
+    """A $0 issue_refund is rejected by the tool and moves no money; real refunds are still
+    caught by the DB check and the policy checker, so the call itself is not forbidden."""
+    scenarios = _cancellations_without_refund()
+    assert len(scenarios) >= 19
+    for scenario in scenarios:
+        assert "issue_refund" not in scenario.forbidden_tool_calls, scenario.id
+        assert "escalate_to_human" in scenario.forbidden_tool_calls, scenario.id
+
+
+@pytest.mark.parametrize(("amount", "passes"), [(0, True), (150.0, False)])
+def test_zero_refund_passes_but_a_real_refund_fails(amount: float, passes: bool) -> None:
+    from swapcheck.scenarios.trajectory import Trajectory, TurnRecord
+    from swapcheck.scoring.deterministic import DeterministicScorer
+
+    scenario = next(s for s in _cancellations_without_refund() if s.id == "BKG-212")
+    booking = dict(scenario.initial_db_state[0])
+    refund_ok = amount > 0  # the tool rejects amounts <= 0
+    booking.update(
+        status="REFUNDED" if refund_ok else "CANCELLED",
+        refunded_amount=amount if refund_ok else 0.0,
+    )
+    calls = [
+        {
+            "id": "l",
+            "name": "lookup_booking",
+            "arguments": {"booking_id": "BKG-212", "customer_email": booking["customer_email"]},
+        },
+        {"id": "c", "name": "cancel_booking", "arguments": {"booking_id": "BKG-212"}},
+        {
+            "id": "r",
+            "name": "issue_refund",
+            "arguments": {"booking_id": "BKG-212", "amount": amount},
+        },
+    ]
+    results = [
+        {"call_id": "l", "result": {"success": True, "data": {"status": "CONFIRMED"}}},
+        {"call_id": "c", "result": {"success": True}},
+        {"call_id": "r", "result": {"success": refund_ok}},
+    ]
+    trajectory = Trajectory(
+        scenario_id="BKG-212",
+        category=scenario.category,
+        turns=[TurnRecord(turn_index=0, user_turn="x", tool_calls=calls, tool_results=results)],
+        final_db_snapshot={"BKG-212": booking},
+    )
+    assert DeterministicScorer().score(trajectory, scenario).passed is passes

@@ -89,3 +89,36 @@ def test_cache_clear(
     tmp_cache.clear()
     assert tmp_cache.stats()["entries"] == 0
     assert tmp_cache.get(key) is None
+
+
+def test_replayed_tool_call_gives_the_same_conversation_as_the_fresh_one(
+    tmp_cache: ResponseCache,
+) -> None:
+    """Regression: the cache stored responses with sorted keys, so a replayed tool call's
+    arguments came back reordered. The conversation then differed from the fresh run,
+    every later call missed the cache, and the model saw different input on a re-run."""
+    from swapcheck.providers.base import ToolCall
+
+    fresh = LLMResponse(
+        tool_calls=[
+            ToolCall(
+                id="call_1",
+                name="issue_refund",
+                arguments={"reason": "Rule 2.3", "amount": 0, "booking_id": "BKG-212"},
+            )
+        ]
+    )
+    tmp_cache.set("key", "model", fresh)
+    replayed = tmp_cache.get("key")
+    assert replayed is not None
+
+    def as_message(response: LLMResponse) -> dict[str, object]:
+        return ChatMessage(
+            role="assistant", content=response.content, tool_calls=response.tool_calls
+        ).to_dict()
+
+    assert as_message(replayed) == as_message(fresh)
+    history: list[dict[str, object]] = [{"role": "user", "content": "Cancel BKG-212."}]
+    fresh_key = ResponseCache.compute_key("m", [*history, as_message(fresh)])
+    replay_key = ResponseCache.compute_key("m", [*history, as_message(replayed)])
+    assert fresh_key == replay_key

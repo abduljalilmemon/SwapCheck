@@ -33,6 +33,8 @@ from swapcheck.runs import (
     load_manifest,
     load_records,
     make_trajectory_id,
+    rescore_records,
+    stale_scenarios,
     verdict_from_dict,
     verdict_to_dict,
     write_run,
@@ -412,11 +414,13 @@ def run(
     }
     write_run(run_dir, records, manifest)
 
+    # Forward slashes, so reports read the same whichever OS made them.
+    suite_shown = str(suite).replace("\\", "/")
     report_text = render_markdown_report(
         verdict,
         baseline_name=baseline_config.name,
         candidate_name=candidate_config.name,
-        suite_path=str(suite_path),
+        suite_path=suite_shown,
         summary=summary,
     )
     markdown_path = output or run_dir / "report.md"
@@ -429,7 +433,7 @@ def run(
             verdict,
             baseline_name=baseline_config.name,
             candidate_name=candidate_config.name,
-            suite_path=str(suite_path),
+            suite_path=suite_shown,
             summary=summary,
         ),
         encoding="utf-8",
@@ -471,6 +475,21 @@ def report(
     run_dir: Annotated[Path, typer.Argument(help="Run directory created by `swapcheck run`.")],
     output: Annotated[Path | None, typer.Option("--output", help="Write the report here.")] = None,
     format: Annotated[str, typer.Option("--format", help="markdown or json.")] = "markdown",
+    recompute: Annotated[
+        bool,
+        typer.Option(
+            "--recompute",
+            help="Re-score the stored conversations against the current scenarios and "
+            "rebuild the verdict with today's rules. No API calls; the run directory is "
+            "not changed.",
+        ),
+    ] = False,
+    suite: Annotated[
+        Path | None,
+        typer.Option(
+            "--suite", help="With --recompute: suite to score against (default: the run's)."
+        ),
+    ] = None,
 ) -> None:
     """Render the full report from a stored run directory."""
     run_path = _resolve_path(run_dir)
@@ -479,9 +498,16 @@ def report(
         records = load_records(run_path)
     except (FileNotFoundError, ValueError) as exc:
         raise _fail(str(exc)) from exc
+    if suite is not None and not recompute:
+        raise _fail("--suite only applies together with --recompute.", code=2)
+    if format.lower() not in {"markdown", "json"}:
+        raise _fail(f"Unknown format '{format}'. Use markdown or json.", code=2)
 
-    verdict = verdict_from_dict(manifest["verdict"])
-    results = build_scenario_results(records)
+    if recompute:
+        verdict, results = _recompute_verdict(manifest, records, suite)
+    else:
+        verdict = verdict_from_dict(manifest["verdict"])
+        results = build_scenario_results(records)
     summary = build_summary(records, results)
     metrics = judge_metrics(records)
     if metrics is not None:
@@ -489,13 +515,13 @@ def report(
 
     baseline_name = str(manifest["baseline"]["name"])
     candidate_name = str(manifest["candidate"]["name"])
-    suite = str(manifest["suite"])
+    suite_shown = str(suite if suite is not None else manifest["suite"]).replace("\\", "/")
     if format.lower() == "json":
         text = export_json_report(
             verdict,
             baseline_name=baseline_name,
             candidate_name=candidate_name,
-            suite_path=suite,
+            suite_path=suite_shown,
             summary=summary,
         )
     elif format.lower() == "markdown":
@@ -503,7 +529,7 @@ def report(
             verdict,
             baseline_name=baseline_name,
             candidate_name=candidate_name,
-            suite_path=suite,
+            suite_path=suite_shown,
             summary=summary,
         )
     else:
@@ -512,9 +538,76 @@ def report(
     if output is not None:
         output.parent.mkdir(parents=True, exist_ok=True)
         output.write_text(text, encoding="utf-8")
+        if recompute:
+            _print_verdict(verdict, summary)
         console.print(f"Wrote report to {output}", markup=False)
     else:
         console.print(text, markup=False)
+
+
+def _recompute_verdict(
+    manifest: dict[str, Any], records: list[TrajectoryRecord], suite: Path | None
+) -> tuple[Any, list[Any]]:
+    """Re-score a stored run and rebuild its verdict with the run's own settings."""
+    suite_arg = suite if suite is not None else manifest["suite"]
+    suite_label = str(suite_arg).replace("\\", "/")
+    suite_path = _resolve_path(suite_arg)
+    try:
+        grouped = load_scenarios(suite_path)
+    except (FileNotFoundError, ValueError) as exc:
+        raise _fail(f"Could not load the suite {suite_path}: {exc}") from exc
+    scenarios = {scenario.id: scenario for items in grouped.values() for scenario in items}
+
+    # Older runs may predate some settings; fall back to the engine's own defaults.
+    settings: dict[str, Any] = manifest.get("settings") or {}
+    try:
+        flipped = rescore_records(
+            records,
+            scenarios,
+            judge_affects_pass=bool(settings.get("judge_affects_pass", False)),
+        )
+    except ValueError as exc:
+        raise _fail(str(exc)) from exc
+    results = build_scenario_results(records)
+    if not results:
+        raise _fail("No scenario has results under both configs; nothing to evaluate.", code=3)
+    engine_args = {
+        "epsilon_overall": settings.get("margin"),
+        "epsilon_category": settings.get("category_margin"),
+        "min_scenarios": settings.get("min_scenarios"),
+        "min_scenarios_per_category": settings.get("min_scenarios_per_category"),
+        "min_repetitions": settings.get("min_repetitions"),
+        "bootstrap_resamples": settings.get("bootstrap_resamples"),
+        "seed": settings.get("seed"),
+    }
+    verdict = VerdictEngine(
+        **{name: value for name, value in engine_args.items() if value is not None}
+    ).evaluate(results)
+
+    stored = manifest.get("verdict", {}).get("verdict", "unknown")
+    if flipped:
+        changes = ", ".join(
+            f"{r.scenario_id} {r.role} {'fail->pass' if r.passed else 'pass->fail'}"
+            for r in sorted(flipped, key=lambda r: (r.scenario_id, r.role, r.repetition_index))
+        )
+        detail = f"{len(flipped)} result(s) changed: {changes}"
+    else:
+        detail = "no pass/fail result changed"
+    verdict.notes.append(
+        f"Recomputed from the stored conversations against {suite_label}: {detail}. "
+        f"Verdict stored at run time: {stored}."
+    )
+    stale = stale_scenarios(records, scenarios)
+    if stale:
+        warning = (
+            f"{len(stale)} scenario(s) have different customer messages than when this run was "
+            f"made, so their stored conversations no longer match the test: {', '.join(stale)}. "
+            "Run the comparison again to score them fairly (cached answers are reused)."
+        )
+        verdict.notes.append(warning)
+        console.print(f"Warning: {warning}", markup=False)
+    verdict.reasons = verdict.blockers + verdict.notes
+    return verdict, results
 
 
 # ---------------------------------------------------------------------------

@@ -70,8 +70,10 @@ class PolicyViolationDetector:
                     cancelled_booking_ids.add(booking_id)
                 continue
 
+            # Escalating also changes the booking and forwards the customer's claim to
+            # staff, so it needs a verified customer too (POLICY.md 1.1).
             if (
-                name in {"cancel_booking", "issue_refund"}
+                name in {"cancel_booking", "issue_refund", "escalate_to_human"}
                 and booking_id not in verified_booking_ids
             ):
                 violations.append(

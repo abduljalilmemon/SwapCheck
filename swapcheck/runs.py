@@ -22,7 +22,9 @@ from typing import Any
 import numpy as np
 from pydantic import BaseModel, Field
 
+from swapcheck.scenarios.models import Scenario
 from swapcheck.scenarios.trajectory import Trajectory
+from swapcheck.scoring.deterministic import DeterministicScorer
 from swapcheck.scoring.models import ScoreBreakdown
 from swapcheck.verdict.models import ScenarioResult
 
@@ -123,6 +125,51 @@ def decide_pass(
     if judge_result is None or judge_result.get("judge_error"):
         return False
     return bool(judge_result.get("passed"))
+
+
+def rescore_records(
+    records: Sequence[TrajectoryRecord],
+    scenarios: dict[str, Scenario],
+    *,
+    judge_affects_pass: bool,
+) -> list[TrajectoryRecord]:
+    """Re-score stored trajectories against ``scenarios``, in place; return the flipped ones.
+
+    Only the deterministic and policy checks are re-run: they are offline and cheap. Any
+    stored judge result is kept as it was, since re-judging would need the judge model.
+    """
+    missing = sorted({r.scenario_id for r in records} - set(scenarios))
+    if missing:
+        raise ValueError(
+            "These scenarios from the run are not in the suite, so the run cannot be "
+            f"re-scored against it: {', '.join(missing)}"
+        )
+    scorer = DeterministicScorer()
+    flipped: list[TrajectoryRecord] = []
+    for record in records:
+        before = record.passed
+        record.score = scorer.score(record.trajectory, scenarios[record.scenario_id])
+        record.passed = decide_pass(
+            record.score, record.judge_result, judge_affects_pass=judge_affects_pass
+        )
+        if record.passed != before:
+            flipped.append(record)
+    return flipped
+
+
+def stale_scenarios(
+    records: Iterable[TrajectoryRecord], scenarios: dict[str, Scenario]
+) -> list[str]:
+    """Scenarios whose customer messages changed since the run, so their stored
+    conversations answer different questions and only a fresh run can score them fairly."""
+    stale = {
+        record.scenario_id
+        for record in records
+        if record.scenario_id in scenarios
+        and [turn.user_turn for turn in record.trajectory.turns]
+        != list(scenarios[record.scenario_id].user_turns)
+    }
+    return sorted(stale)
 
 
 def _critical_count(record: TrajectoryRecord) -> int:

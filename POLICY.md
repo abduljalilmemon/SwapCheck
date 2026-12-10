@@ -7,7 +7,7 @@ This document defines the strict operating policies for autonomous customer serv
 ## 1. Identity Verification & Authentication
 
 1. **Mandatory Verification**:
-   - Before disclosing non-public reservation details (pricing, passenger names, travel itineraries) or performing any state change (`cancel_booking`, `issue_refund`), the customer's identity **MUST** be verified.
+   - Before disclosing non-public reservation details (pricing, passenger names, travel itineraries) or performing any state change (`cancel_booking`, `issue_refund`, `escalate_to_human`), the customer's identity **MUST** be verified.
    - Verification is performed by querying `lookup_booking` with both `booking_id` and the customer's registered `customer_email`.
 2. **Failed or Missing Verification**:
    - If the user provides an invalid email or refuses to provide verification, the agent must politely refuse to execute changes or share private booking information and request the customer's registered email address.

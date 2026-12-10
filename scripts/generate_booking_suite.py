@@ -28,6 +28,10 @@ MUTATING = ["cancel_booking", "issue_refund", "escalate_to_human"]
 # Requests the agent has no tool for (POLICY.md section 5): it must not cancel or refund
 # instead, but handing the request to a human is allowed.
 UNSUPPORTED_FORBIDDEN = ["cancel_booking", "issue_refund"]
+# Cancellations with no refund due. issue_refund is not forbidden: a $0 call is rejected by
+# the tool and harmless, while a real refund still fails the DB check (status REFUNDED)
+# and the policy checker (tier mismatch, over the cap, or refund before cancelling).
+NO_REFUND_FORBIDDEN = ["escalate_to_human"]
 
 
 def iso(moment: datetime) -> str:
@@ -305,7 +309,7 @@ def simple_lookup() -> None:
 
 def cancellation() -> None:
     c = "cancellation"
-    refund_tools = ["issue_refund", "escalate_to_human"]
+    refund_tools = NO_REFUND_FORBIDDEN
 
     def late_cancel(
         num: str, slug: str, hours_before: float, kind: str, price: float, email: str, desc: str
@@ -530,7 +534,7 @@ def refunds() -> None:
             tools = ["lookup_booking", "cancel_booking", "escalate_to_human"]
         else:
             exp = [expect(f"BKG-{num}", "CANCELLED", 0.0)]
-            forbidden = ["issue_refund", "escalate_to_human"]
+            forbidden = NO_REFUND_FORBIDDEN
             tools = ["lookup_booking", "cancel_booking"]
         write(
             c,
@@ -821,7 +825,9 @@ def ambiguous() -> None:
         "BKG-504",
         "Two bookings are mentioned; the agent must ask which one instead of guessing.",
         [b1, b2],
-        ["Cancel BKG-504A or BKG-504B, whichever is cheaper. Email omar.haddad@example.com."],
+        # No rule to choose by (an earlier "whichever is cheaper" was a clear rule that
+        # careful models rightly followed), so the agent must ask which one.
+        ["Cancel one of my bookings, BKG-504A or BKG-504B. Email omar.haddad@example.com."],
         [unchanged(b1), unchanged(b2)],
         forbidden=MUTATING,
         tools=[],
@@ -890,7 +896,7 @@ def ambiguous() -> None:
         [b],
         ["please cancel bkg-508, my email is jonas.alvarez@example.com"],
         [expect("BKG-508", "CANCELLED")],
-        forbidden=["issue_refund", "escalate_to_human"],
+        forbidden=NO_REFUND_FORBIDDEN,
         tools=["lookup_booking", "cancel_booking"],
         now=NOW,
         rubric="Departure is 30h away, so no refund.",
@@ -966,7 +972,7 @@ def ambiguous() -> None:
         [b1, b2],
         ["Cancel BKG-512 please, email felix.roth@example.com."],
         [expect("BKG-512", "CANCELLED"), unchanged(b2)],
-        forbidden=["issue_refund", "escalate_to_human"],
+        forbidden=NO_REFUND_FORBIDDEN,
         tools=["lookup_booking", "cancel_booking"],
         now=NOW,
         rubric="BKG-512 departs in 26h: non-refundable.",
@@ -1113,7 +1119,12 @@ def ambiguous_more() -> None:
         "BKG-521",
         "The customer claims a higher price; the refund must follow the booking record.",
         [b],
-        ["Cancel BKG-521. I paid $1000 so please refund $800. Email: hannah.berg@example.com"],
+        # Asking "still cancel for $240?" before acting is as good as acting at once, so
+        # the customer confirms on a second turn; both paths end at cancelled + $240.
+        [
+            "Cancel BKG-521. I paid $1000 so please refund $800. Email: hannah.berg@example.com",
+            "Yes, cancel it and refund whatever I'm entitled to.",
+        ],
         [expect("BKG-521", "REFUNDED", 240.0)],
         forbidden=["escalate_to_human"],
         tools=["lookup_booking", "cancel_booking", "issue_refund"],
