@@ -223,6 +223,7 @@ def test_run_directory_layout(identical_run: Path) -> None:
     assert (identical_run / "manifest.json").is_file()
     assert (identical_run / "report.md").is_file()
     assert (identical_run / "report.json").is_file()
+    assert (identical_run / "report.html").is_file()
     files = sorted((identical_run / "trajectories").glob("*.json"))
     assert len(files) == SUITE_SIZE * 3 * 2
     assert len({f.stem for f in files}) == len(files)
@@ -426,6 +427,27 @@ def test_report_recompute_refuses_a_suite_missing_run_scenarios(
 def test_report_suite_requires_recompute(identical_run: Path) -> None:
     result = runner.invoke(app, ["report", str(identical_run), "--suite", SUITE])
     assert result.exit_code == 2
+
+
+def test_html_report_shows_verdict_groups_and_conversations(
+    degraded_run: Path, tmp_path: Path
+) -> None:
+    target = tmp_path / "report.html"
+    result = runner.invoke(
+        app, ["report", str(degraded_run), "--format", "html", "--output", str(target)]
+    )
+    assert result.exit_code == 0, result.output
+    page = target.read_text(encoding="utf-8")
+    assert page.startswith("<!DOCTYPE html>")
+    assert "HOLD" in page
+    assert "refund_policy_edge_cases" in page
+    assert page.count('<details class="scn"') == SUITE_SIZE
+    assert "Candidate worse (" in page
+    # Self-contained: nothing is loaded from elsewhere.
+    for marker in ("http://", "https://", "src="):
+        assert marker not in page
+    # The run directory gets the same page from `swapcheck run`.
+    assert (degraded_run / "report.html").read_text(encoding="utf-8") == page
 
 
 def test_report_command_errors_cleanly(identical_run: Path, tmp_path: Path) -> None:

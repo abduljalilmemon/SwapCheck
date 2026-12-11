@@ -21,6 +21,7 @@ from rich.table import Table
 from swapcheck.cache import ResponseCache
 from swapcheck.config import ModelConfig, load_model_config
 from swapcheck.providers import build_provider
+from swapcheck.reports.html import render_html_report
 from swapcheck.reports.json_export import export_json_report
 from swapcheck.reports.markdown import render_markdown_report
 from swapcheck.runs import (
@@ -441,8 +442,26 @@ def run(
         encoding="utf-8",
     )
 
+    (run_dir / "report.html").write_text(
+        render_html_report(
+            verdict,
+            baseline_name=baseline_config.name,
+            candidate_name=candidate_config.name,
+            suite_path=suite_shown,
+            summary=summary,
+            records=records,
+            margin=margin,
+            category_margin=category_margin,
+        ),
+        encoding="utf-8",
+    )
+
     _print_verdict(verdict, summary)
-    console.print(f"Run saved to {run_dir} (report: {markdown_path})", markup=False)
+    console.print(
+        f"Run saved to {run_dir} (report: {markdown_path}; open report.html in a browser "
+        "for charts and conversations)",
+        markup=False,
+    )
 
     if verdict.verdict == "HOLD" and fail_on in {"hold", "not-ship"}:
         raise typer.Exit(code=10)
@@ -476,7 +495,7 @@ def _print_verdict(verdict: Any, summary: dict[str, Any]) -> None:
 def report(
     run_dir: Annotated[Path, typer.Argument(help="Run directory created by `swapcheck run`.")],
     output: Annotated[Path | None, typer.Option("--output", help="Write the report here.")] = None,
-    format: Annotated[str, typer.Option("--format", help="markdown or json.")] = "markdown",
+    format: Annotated[str, typer.Option("--format", help="markdown, json or html.")] = "markdown",
     recompute: Annotated[
         bool,
         typer.Option(
@@ -502,8 +521,8 @@ def report(
         raise _fail(str(exc)) from exc
     if suite is not None and not recompute:
         raise _fail("--suite only applies together with --recompute.", code=2)
-    if format.lower() not in {"markdown", "json"}:
-        raise _fail(f"Unknown format '{format}'. Use markdown or json.", code=2)
+    if format.lower() not in {"markdown", "json", "html"}:
+        raise _fail(f"Unknown format '{format}'. Use markdown, json or html.", code=2)
 
     if recompute:
         verdict, results = _recompute_verdict(manifest, records, suite)
@@ -526,7 +545,19 @@ def report(
             suite_path=suite_shown,
             summary=summary,
         )
-    elif format.lower() == "markdown":
+    elif format.lower() == "html":
+        settings: dict[str, Any] = manifest.get("settings") or {}
+        text = render_html_report(
+            verdict,
+            baseline_name=baseline_name,
+            candidate_name=candidate_name,
+            suite_path=suite_shown,
+            summary=summary,
+            records=records,
+            margin=float(settings.get("margin", 0.05)),
+            category_margin=float(settings.get("category_margin", 0.10)),
+        )
+    else:
         text = render_markdown_report(
             verdict,
             baseline_name=baseline_name,
@@ -534,8 +565,6 @@ def report(
             suite_path=suite_shown,
             summary=summary,
         )
-    else:
-        raise _fail(f"Unknown format '{format}'. Use markdown or json.", code=2)
 
     if output is not None:
         output.parent.mkdir(parents=True, exist_ok=True)
