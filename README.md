@@ -253,7 +253,16 @@ swapcheck run --baseline configs/gemini_baseline.yaml --candidate configs/gemini
 ```bash
 swapcheck report runs/first-real-run                    # show in the terminal
 swapcheck report runs/first-real-run --format json --output report.json
+swapcheck report runs/first-real-run --format html --output report.html
 ```
+
+**🌐 The HTML report** is the easiest way to read a run. Every `swapcheck run` writes one as `report.html` in the run folder; open it in any browser. It shows:
+- the verdict and both pass rates;
+- a chart of each group's likely change, with the largest drop allowed;
+- cost, speed and tokens;
+- **every conversation side by side**: customer messages, tool calls and replies for both models, plus what went wrong. Filter to "Candidate worse" to jump straight to what the new setup broke.
+
+It is a single file that loads nothing from the internet, so you can email it or attach it to a pull request. It contains the full conversations, so treat it like the run folder if your tests hold real customer data. `--recompute` works with `--format html` too.
 
 **Fixed a test, or updated SwapCheck? Re-check an old run for free.** `--recompute` re-scores the saved conversations against today's tests and rules and rebuilds the verdict. It makes no AI calls and doesn't change the saved run. The report lists every result that changed and the verdict the run originally got.
 
@@ -604,6 +613,7 @@ runs/<id>/
 ├── manifest.json        # configs, settings, verdict, trajectory index with judge results
 ├── report.md            # Markdown report
 ├── report.json          # JSON report
+├── report.html          # Open in a browser: chart and side-by-side conversations
 └── trajectories/
     └── <scenario>__<baseline|candidate>__rep<N>.json   # messages, tool calls and results,
                                                         # final DB state, scores, judge result
