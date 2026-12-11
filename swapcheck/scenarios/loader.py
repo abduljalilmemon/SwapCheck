@@ -14,12 +14,18 @@ def load_scenario_file(path: str | Path) -> Scenario:
 
 
 def load_scenarios(path: str | Path) -> dict[str, list[Scenario]]:
-    """Load all scenario files in a directory and group them by category."""
+    """Load all scenario files in a directory and group them by category.
+
+    A single YAML file also works, which is handy for re-running one scenario.
+    """
     suite_path = Path(path)
     if not suite_path.exists():
-        raise FileNotFoundError(f"Scenario suite directory not found: {suite_path}")
+        raise FileNotFoundError(f"Scenario suite not found: {suite_path}")
 
-    yaml_files = sorted({*suite_path.rglob("*.yaml"), *suite_path.rglob("*.yml")})
+    if suite_path.is_file():
+        yaml_files = [suite_path] if suite_path.suffix in {".yaml", ".yml"} else []
+    else:
+        yaml_files = sorted({*suite_path.rglob("*.yaml"), *suite_path.rglob("*.yml")})
     if not yaml_files:
         raise ValueError(f"No scenario YAML files found under '{suite_path}'.")
 

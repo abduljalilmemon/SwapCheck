@@ -161,7 +161,9 @@ def _refuse_same_model(judge: ModelConfig, others: dict[str, ModelConfig]) -> No
 def run(
     baseline: Annotated[Path, typer.Option("--baseline", help="Baseline model config (YAML).")],
     candidate: Annotated[Path, typer.Option("--candidate", help="Candidate model config (YAML).")],
-    suite: Annotated[Path, typer.Option("--suite", help="Scenario suite directory.")],
+    suite: Annotated[
+        Path, typer.Option("--suite", help="Scenario suite directory, or one scenario file.")
+    ],
     judge: Annotated[
         Path | None, typer.Option("--judge", help="Judge model config (YAML). Optional.")
     ] = None,
