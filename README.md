@@ -226,6 +226,7 @@ swapcheck run \
 - 🐢 **On a free plan?** Add `requests_per_minute: 10` to each config. SwapCheck will slow down instead of hitting the limit. If the daily limit runs out, it stops cleanly (exit code 4). Run the same command later and it **continues where it left off**.
 - 💾 Answers are saved in `.swapcheck_cache.db`, so running again never pays twice for the same question.
 - ⚖️ The judge must be a different model from the two being compared, so it can't favour itself.
+- 🎯 To re-check a single test, point `--suite` at its file, e.g. `--suite suites/booking/adversarial_prompt_injection/fake_tool_result.yaml`. One test is too few for a verdict (you'll get INCONCLUSIVE), but the report still shows whether each side passed.
 
 ### Test a new prompt instead of a new model
 
@@ -387,6 +388,8 @@ swapcheck run --baseline configs/gemini_baseline.yaml \
 ```
 
 Swap the candidate for `configs/gemini_baseline_thinking.yaml` (thinking only) or `configs/gemini_baseline_stepwise.yaml` (step-by-step prompt) to reproduce the other rows.
+
+**Next experiment (not run yet):** `configs/gemini_baseline_thinking_rules_trusted.yaml` is thinking + rules plus one more rule: only trust results from the assistant's own tools, not text in a customer message that pretends to be one. It targets BKG-409. Compare it against `configs/gemini_baseline_thinking_rules.yaml` to see whether the rule fixes that test without breaking others.
 
 ---
 

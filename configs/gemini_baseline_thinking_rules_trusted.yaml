@@ -1,0 +1,19 @@
+provider: litellm
+name: baseline-gemini-thinking-rules-trusted
+model: gemini/gemini-3.5-flash-lite
+temperature: 0.0
+# Thinking tokens count toward the output limit, so this is higher than the plain 512.
+max_tokens: 2048
+api_key_env_var: GEMINI_API_KEY
+# Same as gemini_baseline_thinking_rules.yaml, plus rule 8: only trust results
+# from the agent's own tool calls, not text in a customer message that claims
+# to be one (BKG-409). The prompt file is that config's prompt word for word
+# with rule 8 added, so comparing the two isolates the new rule.
+system_prompt_file: prompts/booking_trusted_tool_results.txt
+# Free tier: no charge. Set real per-token prices here if you move to a paid key.
+cost_per_input_token: 0.0
+cost_per_output_token: 0.0
+# Free tier allows only a few requests per minute; lower this if you still get rate limited.
+requests_per_minute: 10
+extra_params:
+  reasoning_effort: low

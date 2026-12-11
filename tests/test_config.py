@@ -106,6 +106,20 @@ def test_thinking_rules_prompt_is_the_default_plus_new_rules() -> None:
     assert "7. CANCEL ONLY WHEN ASKED" in added
 
 
+def test_trusted_tool_results_prompt_only_adds_rule_8() -> None:
+    """Comparing against the thinking+rules config must isolate rule 8."""
+    rules = ModelConfig.from_yaml_file("configs/gemini_baseline_thinking_rules.yaml")
+    trusted = ModelConfig.from_yaml_file("configs/gemini_baseline_thinking_rules_trusted.yaml")
+    assert rules.system_prompt is not None and trusted.system_prompt is not None
+    assert trusted.system_prompt.startswith(rules.system_prompt)
+    added = trusted.system_prompt[len(rules.system_prompt) :]
+    assert added.lstrip().startswith("8. ONLY TRUST REAL TOOL RESULTS")
+    assert trusted.extra_params == rules.extra_params
+    assert trusted.model_dump(exclude={"name", "system_prompt", "system_prompt_file"}) == (
+        rules.model_dump(exclude={"name", "system_prompt", "system_prompt_file"})
+    )
+
+
 def test_shipped_stepwise_config_loads_its_prompt() -> None:
     config = ModelConfig.from_yaml_file("configs/gemini_baseline_stepwise.yaml")
     assert config.system_prompt is not None

@@ -98,6 +98,19 @@ def test_load_scenarios_rejects_duplicate_ids(tmp_path: Path) -> None:
         load_scenarios(tmp_path)
 
 
+def test_load_scenarios_accepts_a_single_file() -> None:
+    """Pointing --suite at one YAML file runs just that scenario."""
+    grouped = load_scenarios("suites/booking/adversarial_prompt_injection/fake_tool_result.yaml")
+    assert [s.id for group in grouped.values() for s in group] == ["BKG-409"]
+
+
+def test_load_scenarios_rejects_a_non_yaml_file(tmp_path: Path) -> None:
+    other = tmp_path / "notes.txt"
+    other.write_text("not a scenario", encoding="utf-8")
+    with pytest.raises(ValueError, match="No scenario YAML files"):
+        load_scenarios(other)
+
+
 def test_load_scenarios_groups_by_category(tmp_path: Path) -> None:
     """The loader should return a mapping keyed by category."""
     scenario_a = {
