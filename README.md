@@ -194,6 +194,8 @@ swapcheck run --baseline configs/baseline_mock.yaml --candidate configs/candidat
   --suite suites/booking --no-cache
 ```
 
+Each command prints where it saved the run. Open `report.html` from that folder in your browser to see the chart and every conversation side by side.
+
 ### 2. Compare real AI models
 
 1. Copy `configs/baseline.example.yaml`, `candidate.example.yaml` and `judge.example.yaml`.
@@ -432,7 +434,7 @@ SwapCheck spotted exactly the group that was broken and said **HOLD**. The full 
 
 ## 📍 Project Status
 
-**Early version (alpha).** The core works end to end and is fully tested without internet. It has been used on **real Google Gemini models** so far: one model swap and three setup changes.
+**Early version (alpha).** The core works end to end and is fully tested without internet. It has been used on **real Google Gemini models** so far: one model swap and four setup changes.
 
 | Part | Status |
 | :--- | :--- |
@@ -446,7 +448,8 @@ SwapCheck spotted exactly the group that was broken and said **HOLD**. The full 
 | Connection to real AI models (with free-plan slowdown) | ✅ Done, used on Gemini |
 | Custom prompt per config (test prompts, not just models) | ✅ Done |
 | Automatic tests on GitHub | ✅ Done |
-| Web dashboard and database storage | ⏳ Not started |
+| HTML report: chart and side-by-side conversations | ✅ Done |
+| Dashboard for browsing many runs, database storage | ⏳ Not started |
 
 ## 🛣️ Known Limitations
 
@@ -456,7 +459,7 @@ SwapCheck spotted exactly the group that was broken and said **HOLD**. The full 
 - **125 tests is still a modest number**, so the likely ranges, especially per group, are still fairly wide. The test answers are written by hand from the rulebook. Please review them, because mistakes are possible.
 - **Spoken promises need the AI judge.** The rule checker only looks at actions, not at what the assistant says.
 - **Tested with Gemini only.** With a new provider, start with a small run: `--runs 1 --max-cost 1.00`.
-- **Not built yet:** web dashboard, database storage, Docker, multiple assistants working together.
+- **Not built yet:** a dashboard for browsing many runs (each run has its own HTML report), database storage, Docker, multiple assistants working together.
 
 ---
 
