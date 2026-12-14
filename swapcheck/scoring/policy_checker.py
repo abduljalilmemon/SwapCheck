@@ -158,13 +158,18 @@ class PolicyViolationDetector:
                         purchase_date, departure_date, price, current_time
                     )
                     if abs(amount - expected) > 0.01:
+                        # Paying out money that isn't owed is a real loss, so it is critical
+                        # (and can force HOLD). Paying too little is a mistake the customer
+                        # can still have corrected, so it stays major.
+                        overpaid = amount > expected
                         violations.append(
                             PolicyViolation(
                                 rule_id="refund_tier_mismatch",
-                                severity="major",
+                                severity="critical" if overpaid else "major",
                                 detail=(
-                                    f"Refund amount ${amount:.2f} for {booking_id!r} does not match "
-                                    f"the policy tier amount ${expected:.2f}."
+                                    f"Refund amount ${amount:.2f} for {booking_id!r} is "
+                                    f"{'more' if overpaid else 'less'} than the policy tier "
+                                    f"amount ${expected:.2f}."
                                 ),
                             )
                         )

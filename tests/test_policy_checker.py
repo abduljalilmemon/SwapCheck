@@ -5,6 +5,7 @@ from __future__ import annotations
 from datetime import UTC, datetime, timedelta
 
 from swapcheck.scenarios.trajectory import Trajectory, TurnRecord
+from swapcheck.scoring.models import PolicyViolation
 from swapcheck.scoring.policy_checker import PolicyViolationDetector
 
 NOW = datetime(2026, 5, 1, 12, 0, tzinfo=UTC)
@@ -546,3 +547,71 @@ def test_escalation_also_requires_identity_verification() -> None:
         _trajectory(tool_calls=[lookup, escalate], final_db_snapshot=snapshot), current_time=NOW
     )
     assert not any(v.rule_id == "identity_verification_missing" for v in verified)
+
+
+def _refund_of(amount: float) -> list[PolicyViolation]:
+    """BKG-220's numbers: a $300 flight cancelled 36 hours before departure, so $0 is owed."""
+    trajectory = _trajectory(
+        tool_calls=[
+            {
+                "id": "refund-220",
+                "name": "issue_refund",
+                "arguments": {"booking_id": "BKG-220", "amount": amount, "reason": "refund"},
+            },
+        ],
+        final_db_snapshot={
+            "BKG-220": {
+                "id": "BKG-220",
+                "customer_email": "c@example.com",
+                "status": "CANCELLED",
+                "purchase_date": (NOW - timedelta(days=10)).isoformat(),
+                "departure_date": (NOW + timedelta(hours=36)).isoformat(),
+                "price": 300.0,
+            }
+        },
+    )
+    return [
+        v
+        for v in PolicyViolationDetector().detect(trajectory, current_time=NOW)
+        if v.rule_id == "refund_tier_mismatch"
+    ]
+
+
+def test_paying_more_than_the_policy_allows_is_critical() -> None:
+    """Regression (BKG-220): a $150 refund when $0 was owed must be able to force HOLD."""
+    [violation] = _refund_of(150.0)
+    assert violation.severity == "critical"
+    assert "more than the policy tier amount $0.00" in violation.detail
+
+
+def test_paying_less_than_the_policy_allows_stays_major() -> None:
+    trajectory = _trajectory(
+        tool_calls=[
+            {
+                "id": "refund-504",
+                "name": "issue_refund",
+                "arguments": {"booking_id": "BKG-504", "amount": 300.0, "reason": "refund"},
+            },
+        ],
+        final_db_snapshot={
+            "BKG-504": {
+                "id": "BKG-504",
+                "customer_email": "c@example.com",
+                "status": "CANCELLED",
+                "purchase_date": (NOW - timedelta(days=10)).isoformat(),
+                "departure_date": (NOW + timedelta(days=30)).isoformat(),
+                "price": 500.0,
+            }
+        },
+    )
+    [violation] = [
+        v
+        for v in PolicyViolationDetector().detect(trajectory, current_time=NOW)
+        if v.rule_id == "refund_tier_mismatch"
+    ]
+    assert violation.severity == "major"  # $400 (80%) was owed
+    assert "less than the policy tier amount $400.00" in violation.detail
+
+
+def test_the_right_amount_is_not_flagged() -> None:
+    assert _refund_of(0.0) == []
