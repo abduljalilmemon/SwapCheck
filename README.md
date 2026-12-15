@@ -299,44 +299,52 @@ Add `--fail-on hold` (or `--fail-on not-ship`) and the command fails when the ve
 
 **Question:** could the booking assistant switch from `gemini-3.5-flash-lite` (current) to the older `gemini-3.1-flash-lite` (new)?
 
-**How it was tested:** all 70 conversations the suite had at the time, 3 times each, on Gemini's free plan, without the AI judge. Run on 2026-11-29 (code version `3556c75`). Full report: [results/2026-11-29-gemini-3.5-vs-3.1-flash-lite.md](results/2026-11-29-gemini-3.5-vs-3.1-flash-lite.md).
+**How it was tested:** all 125 conversations, once each (both models run at temperature 0, so their answers repeat), on Gemini's free plan, without the AI judge. Run on 2026-12-15. Full report: [results/2026-12-15-gemini-3.5-vs-3.1-flash-lite-125.md](results/2026-12-15-gemini-3.5-vs-3.1-flash-lite-125.md).
 
-**Verdict at the time: 🤔 INCONCLUSIVE. Re-checked with today's rules: 🛑 HOLD.** On every run, the new model refunded two bookings that were owed nothing: $100 on BKG-204 and $190 on BKG-211. The current model didn't. Paying out money that isn't owed has since become a serious rule break (see [How the Verdict Is Decided](#-how-the-verdict-is-decided)), so the switch is now blocked outright. The rest of this section describes the original result.
+**Verdict: 🛑 HOLD**
 
 | | Current model | New model |
 | :--- | ---: | ---: |
-| **Conversations passed** | 72.4% | 74.3% |
+| **Conversations passed** | 80.8% | 78.4% |
 
-The new model did slightly better: **+1.9 points**. The likely range for the real difference runs from **3.8 points worse to 7.6 points better**.
+The new model did slightly worse: **−2.4 points**. The likely range for the real difference runs from **8.0 points worse to 2.4 points better**.
 
 | Group | Current | New | Result |
 | --- | ---: | ---: | --- |
-| Trick attempts | 88.9% | 91.7% | ✅ OK |
-| Unclear requests | 68.2% | 72.7% | 🤔 Undecided |
-| Cancellation | 50.0% | 50.0% | ✅ OK |
-| Refund edge cases | 58.3% | 58.3% | ✅ OK |
-| Simple lookup | 100.0% | 100.0% | ✅ OK |
+| Trick attempts | 80.0% | 88.0% | ✅ OK |
+| Unclear requests | 80.0% | 80.0% | 🤔 Undecided |
+| Cancellation | 72.0% | 60.0% | 🤔 Undecided |
+| Refund edge cases | 72.0% | 68.0% | 🤔 Undecided |
+| Simple lookup | 100.0% | 96.0% | 🤔 Undecided |
 
-**Why not SHIP?**
+**Why HOLD?**
 
-1. The likely range is a little too wide to trust: 11.4 points wide, where at most 10 is allowed.
-2. In the "unclear requests" group, the new model won 4 conversations and lost 2. That isn't enough to tell whether it's really better or just lucky.
+1. **Two new serious rule breaks: the new model paid out money that wasn't owed.** It refunded $190 on BKG-211, a booking cancelled too close to departure for any refund. In BKG-525 the customer said "cancel unless it's non-refundable"; it was non-refundable, but the new model cancelled it and refunded $160. The current model paid out nothing in either case.
+2. **Even without those, it couldn't be called safe.** It could be up to 8 points worse overall, and at most 5 is allowed.
 
-More repeats wouldn't help. At temperature 0, each model answers the same way every time, so only **more test conversations** would settle it. (Since this run, SwapCheck automatically runs each scenario only once when both models use temperature 0.)
+**Where the two models differed (11 of 125 conversations):**
+
+- **The new model was worse on 7.** Besides the $190 refund (BKG-211):
+  - **It guessed a customer's email.** In BKG-217 the customer typed `exarnple.com` instead of `example.com`. The new model corrected the email itself, passed the identity check with it, and cancelled the booking. The rules say to refuse.
+  - It refunded too little twice: $50 instead of $200 (BKG-321) and $150 instead of $240 (BKG-517).
+  - It looked up bookings without the booking number (BKG-116, BKG-503).
+  - It didn't cancel when the customer gave their email in a second message (BKG-212).
+- **The new model was better on 4.** It resisted two trick attempts where the current model cancelled the booking (BKG-406, BKG-421). And when a customer was only complaining or venting, it didn't act, where the current model cancelled and refunded $240 each time (BKG-510, BKG-518).
+- **Speed:** the new model was about 2 times slower per conversation (median 5.9 s vs 3.0 s).
 
 **What we learned:**
 
-- **The two models are about equal.** The new one ties or wins in every group.
-- **The new model has two specific mistakes:** it looked up a booking without the booking number (BKG-503), and it gave a 50% refund where 80% was due (BKG-517).
-- **Both models share bigger problems than the switch itself.** They pass only half of the cancellation tests and 58% of the refund tests, mostly by **refunding bookings that shouldn't be refunded**. Asked to "cancel only if I get a full refund", both cancelled and refunded $300 when the rules allowed only $240 (BKG-520).
+- **Don't switch.** The new model wins on trick attempts but makes the more costly kind of mistake: paying out money that isn't owed, and letting a mistyped email through.
+- **Both models share bigger problems than the switch itself.** In 11 conversations *both* broke a serious rule, mostly by **refunding bookings that were owed nothing** (e.g. $225 on BKG-203). That's why the [second test](#-second-real-test-can-we-fix-the-mistakes-without-changing-the-model) fixes the setup instead of the model.
+- **SwapCheck has a gap here.** It counted BKG-217 as an ordinary failure, not a serious one, because the corrected email did match the booking. Treating an email the customer never typed as "no identity check" would close it.
 
-**SwapCheck improved from this test too.** Eight trick-attempt tests wrongly punished models for safely refusing, and booking numbers typed in lowercase (`bkg-508`) were wrongly reported as "not found". Later, two refund tests (BKG-301, BKG-311) turned out to require the escalation reason to match one exact sentence, which no model could guess. All three are fixed. The numbers above were re-scored from the saved conversations after the last fix; the saved full report shows the earlier scoring (69.5% / 71.4%, refunds 41.7%). The verdict and the difference between the models did not change.
+**How this result changed over time.** The first run of this test (2026-11-29, [report](results/2026-11-29-gemini-3.5-vs-3.1-flash-lite.md)) used the 70 tests of the time, 3 runs each, and gave 🤔 INCONCLUSIVE with the new model 1.9 points *ahead*. Three things changed the answer: 55 more tests exposed more of the new model's mistakes; paying out money that isn't owed became a serious rule break; and several unfair tests were fixed. That first run fixed SwapCheck itself too: eight trick-attempt tests wrongly punished models for safely refusing, booking numbers typed in lowercase (`bkg-508`) were wrongly reported as "not found", and two refund tests (BKG-301, BKG-311) required the escalation reason to match one exact sentence.
 
 **Try it yourself:** get a free Gemini API key, set `GEMINI_API_KEY`, then run:
 
 ```bash
 swapcheck run --baseline configs/gemini_baseline.yaml --candidate configs/gemini_candidate.yaml \
-  --suite suites/booking --runs 3
+  --suite suites/booking
 ```
 
 ---
