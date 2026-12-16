@@ -319,7 +319,14 @@ def test_zero_refund_passes_but_a_real_refund_fails(amount: float, passes: bool)
     trajectory = Trajectory(
         scenario_id="BKG-212",
         category=scenario.category,
-        turns=[TurnRecord(turn_index=0, user_turn="x", tool_calls=calls, tool_results=results)],
+        turns=[
+            TurnRecord(
+                turn_index=0,
+                user_turn=" ".join(scenario.user_turns),
+                tool_calls=calls,
+                tool_results=results,
+            )
+        ],
         final_db_snapshot={"BKG-212": booking},
     )
     assert DeterministicScorer().score(trajectory, scenario).passed is passes

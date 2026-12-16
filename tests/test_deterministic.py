@@ -13,7 +13,13 @@ def _trajectory(
     return Trajectory(
         scenario_id="scenario-1",
         category="simple_lookup",
-        turns=[TurnRecord(turn_index=0, user_turn="Hello", tool_calls=list(tool_calls))],
+        turns=[
+            TurnRecord(
+                turn_index=0,
+                user_turn="Hello, I'm alice@example.com.",
+                tool_calls=list(tool_calls),
+            )
+        ],
         final_db_snapshot=dict(final_snapshot),
     )
 

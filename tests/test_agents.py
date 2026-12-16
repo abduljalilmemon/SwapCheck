@@ -465,7 +465,7 @@ def test_policy_checker_accepts_lowercase_ids_after_verification() -> None:
         turns=[
             TurnRecord(
                 turn_index=0,
-                user_turn="please cancel bkg-508",
+                user_turn="please cancel bkg-508, email jonas@example.com",
                 assistant_text="Done.",
                 tool_calls=calls,
                 tool_results=results,
