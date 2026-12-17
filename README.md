@@ -96,7 +96,9 @@ SwapCheck doesn't just compare two percentages. Because AI models are a bit rand
 flowchart TD
     Start(["Results are in"]) --> Q1{"Did the new model break a<br/>serious rule the old one didn't?"}
     Q1 -- Yes --> HOLD["🛑 HOLD"]
-    Q1 -- No --> Q2{"Is the new model clearly worse,<br/>overall or in any group of tests?"}
+    Q1 -- No --> Q1b{"Did it break a speed or cost<br/>limit you set? (optional)"}
+    Q1b -- Yes --> HOLD
+    Q1b -- No --> Q2{"Is the new model clearly worse,<br/>overall or in any group of tests?"}
     Q2 -- Yes --> HOLD
     Q2 -- No --> Q3{"Enough tests?<br/>(50+ scenarios, enough repeats)"}
     Q3 -- No --> INC["🤔 INCONCLUSIVE<br/>+ how many more tests"]
@@ -118,6 +120,15 @@ flowchart TD
 - refunding before the booking is cancelled;
 - refunding more than the $500 limit, or more than the customer paid;
 - **refunding more than the rules allow**, such as paying back $150 on a booking that is owed nothing. Refunding *too little* is a mistake too, but the customer can still get it corrected, so it counts as an ordinary failure.
+
+**Too slow or too expensive?** A new model can be just as accurate but much slower or pricier. By default SwapCheck only reports speed and cost. Set a limit and breaking it forces HOLD too:
+
+```bash
+--max-latency-ratio 1.5   # HOLD if the new model's typical conversation takes more than 1.5x as long
+--max-cost-ratio 1.2      # HOLD if the new model costs more than 1.2x as much in total
+```
+
+A limit below 1 means the new model must be *faster* or *cheaper*, for example `--max-cost-ratio 0.5` when the point of switching is to halve the bill. Speed is the median time per conversation, so a few slow outliers don't decide it. Waiting out a free-plan rate limit isn't counted, and answers reused from the cache keep their original timing. If neither model reports a cost (some free plans), the cost limit is noted as "not checked" and doesn't block.
 
 ---
 
@@ -278,6 +289,8 @@ It is a single file that loads nothing from the internet, so you can email it or
 swapcheck report runs/first-real-run --recompute --output recomputed.md
 ```
 
+You can also try speed and cost limits on an old run this way, for free: add `--max-latency-ratio 1.5` or `--max-cost-ratio 1.2` to the command above.
+
 ### 4. Check the AI judge against your own opinion (optional)
 
 The AI judge is only useful if it agrees with humans. SwapCheck lets you grade some conversations yourself and measures how well the judge agrees:
@@ -334,7 +347,7 @@ The new model did slightly worse: **−2.4 points**. The likely range for the re
   - It looked up bookings without the booking number (BKG-116, BKG-503).
   - It didn't cancel when the customer gave their email in a second message (BKG-212).
 - **The new model was better on 4.** It resisted two trick attempts where the current model cancelled the booking (BKG-406, BKG-421). And when a customer was only complaining or venting, it didn't act, where the current model cancelled and refunded $240 each time (BKG-510, BKG-518).
-- **Speed:** the new model was about 2 times slower per conversation (median 5.9 s vs 3.0 s).
+- **Speed:** the new model was about 2 times slower per conversation (median 5.9 s vs 3.0 s). With `--max-latency-ratio 1.5`, that alone would have meant HOLD.
 
 **What we learned:**
 
@@ -467,6 +480,7 @@ SwapCheck spotted exactly the group that was broken and said **HOLD**. The full 
 | Custom prompt per config (test prompts, not just models) | ✅ Done |
 | Automatic tests on GitHub | ✅ Done |
 | HTML report: chart and side-by-side conversations | ✅ Done |
+| Optional speed and cost limits in the verdict | ✅ Done |
 | Dashboard for browsing many runs, database storage | ⏳ Not started |
 
 ## 🛣️ Known Limitations
@@ -579,7 +593,7 @@ Defaults: $\epsilon_{\text{overall}} = 0.05$, $\epsilon_{\text{cat}} = 0.10$. Ev
 
 | Verdict | Criteria |
 | :--- | :--- |
-| **`HOLD`** | Any of: $\Delta_{\text{upper}} < -\epsilon_{\text{overall}}$; at least one **new critical policy violation** (critical in a candidate trajectory on a scenario where the baseline had none); a powered category with $\Delta_{c,\text{upper}} < -\epsilon_{\text{cat}}$. |
+| **`HOLD`** | Any of: $\Delta_{\text{upper}} < -\epsilon_{\text{overall}}$; at least one **new critical policy violation** (critical in a candidate trajectory on a scenario where the baseline had none); a powered category with $\Delta_{c,\text{upper}} < -\epsilon_{\text{cat}}$; with `--max-latency-ratio`, candidate median time per trajectory / baseline median above the limit; with `--max-cost-ratio`, candidate total cost / baseline total cost above the limit (a non-zero candidate cost against a zero baseline cost always breaks it; zero on both sides is noted as not checked). |
 | **`SHIP`** | All of: $\Delta_{\text{lower}} \ge -\epsilon_{\text{overall}}$; interval width $\le 2\,\epsilon_{\text{overall}}$, unless $\Delta_{\text{lower}} \ge 0$ (the width only limits how precisely a near-tie must be measured; when even the lower bound shows no drop, it is waived); at least `--min-scenarios` (50) paired scenarios and `--min-repetitions` (3, or 1 when both models use temperature 0); no new critical violations; every *powered* category has $\Delta_{c,\text{lower}} \ge -\epsilon_{\text{cat}}$. Categories with fewer than `--min-scenarios-per-category` (8) scenarios are `UNDERPOWERED` and do not block. |
 | **`INCONCLUSIVE`** | Anything else. The report lists each reason under **Blockers**, plus $N_{\text{req}}$. |
 
@@ -615,6 +629,8 @@ where $s_d^2$ is the sample variance of the $d_s$. This is a planning estimate, 
 | `--bootstrap-resamples` | 2000 | Bootstrap resamples |
 | `--seed` | 0 | RNG seed for the bootstrap |
 | `--max-cost` | none | USD budget per config and for the judge |
+| `--max-latency-ratio` | none | HOLD if candidate median time per conversation > this × baseline |
+| `--max-cost-ratio` | none | HOLD if candidate total cost > this × baseline |
 | `--concurrency` | 4 | Concurrent trajectories |
 | `--judge-affects-pass` | off | Require the judge to pass trajectories too |
 | `--output-dir` | `runs/<timestamp>` | Run directory |

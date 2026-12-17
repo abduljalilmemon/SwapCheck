@@ -545,6 +545,27 @@ def render_html_report(
             cost_rows.append(
                 pair(label, f"{tokens['baseline'][key]:,}", f"{tokens['candidate'][key]:,}")
             )
+    limits = verdict.metadata.get("limits") or {}
+    for key, label in (("latency", "Median time"), ("cost", "Total cost")):
+        item = limits.get(key)
+        if not item:
+            continue
+        ratio = item.get("ratio")
+        if ratio is None:
+            ratio_text = "baseline was 0" if item.get("status") == "FAIL" else "n/a"
+        else:
+            ratio_text = f"{ratio:.2f}&times;"
+        if item.get("limit") is None:
+            status = ""
+        else:
+            status = " &middot; " + {
+                "PASS": _badge("PASS") + f" limit {item['limit']:g}&times;",
+                "FAIL": _badge("FAIL") + f" over the {item['limit']:g}&times; limit",
+            }.get(str(item.get("status")), "not checked (no data)")
+        cost_rows.append(
+            f"<tr><td>{label}, candidate &divide; baseline</td>"
+            f'<td class="num" colspan="2">{ratio_text}{status}</td></tr>'
+        )
     cost_card = (
         '<section class="card"><h2>Cost, speed and tokens</h2><table><thead><tr><th></th>'
         '<th class="num">Baseline</th><th class="num">Candidate</th></tr></thead>'

@@ -3,7 +3,7 @@ from __future__ import annotations
 from collections import defaultdict
 from collections.abc import Sequence
 from math import ceil
-from typing import Literal
+from typing import Any, Literal
 
 import numpy as np
 
@@ -24,7 +24,15 @@ class VerdictEngine:
         min_repetitions: int = 3,
         bootstrap_resamples: int = 2000,
         seed: int = 0,
+        max_latency_ratio: float | None = None,
+        max_cost_ratio: float | None = None,
     ) -> None:
+        for name, value in (
+            ("max_latency_ratio", max_latency_ratio),
+            ("max_cost_ratio", max_cost_ratio),
+        ):
+            if value is not None and value <= 0:
+                raise ValueError(f"{name} must be greater than 0, got {value}.")
         self.epsilon_overall = float(epsilon_overall)
         self.epsilon_category = float(epsilon_category)
         self.min_scenarios = int(min_scenarios)
@@ -32,6 +40,8 @@ class VerdictEngine:
         self.min_repetitions = int(min_repetitions)
         self.bootstrap_resamples = int(bootstrap_resamples)
         self.seed = int(seed)
+        self.max_latency_ratio = None if max_latency_ratio is None else float(max_latency_ratio)
+        self.max_cost_ratio = None if max_cost_ratio is None else float(max_cost_ratio)
 
     def evaluate(self, scenario_results: Sequence[ScenarioResult]) -> VerdictResult:
         if not scenario_results:
@@ -182,13 +192,50 @@ class VerdictEngine:
                 "does not block."
             )
 
+        cost_summary = {
+            "baseline": self._cost_summary(scenario_results, config="baseline"),
+            "candidate": self._cost_summary(scenario_results, config="candidate"),
+        }
+        latency_summary = {
+            "baseline": self._latency_summary(scenario_results, config="baseline"),
+            "candidate": self._latency_summary(scenario_results, config="candidate"),
+        }
+        limits = {
+            "latency": self._check_limit(
+                "Median time per conversation",
+                latency_summary["baseline"]["median"],
+                latency_summary["candidate"]["median"],
+                self.max_latency_ratio,
+                unit="s",
+                scale=0.001,
+            ),
+            "cost": self._check_limit(
+                "Total cost",
+                float(cost_summary["baseline"]["total_cost"]),
+                float(cost_summary["candidate"]["total_cost"]),
+                self.max_cost_ratio,
+                unit="$",
+            ),
+        }
+        limit_breaches = [item for item in limits.values() if item["status"] == "FAIL"]
+        for item in limits.values():
+            if item["status"] == "FAIL":
+                blockers.append(str(item["message"]))
+            elif item["message"]:
+                notes.append(str(item["message"]))
+
         verdict: Literal["SHIP", "HOLD", "INCONCLUSIVE"] = "SHIP"
         powered_failures = [
             result
             for result in category_results.values()
             if result.powered and result.status == "FAIL"
         ]
-        if overall.upper < -self.epsilon_overall or total_new_violations > 0 or powered_failures:
+        if (
+            overall.upper < -self.epsilon_overall
+            or total_new_violations > 0
+            or powered_failures
+            or limit_breaches
+        ):
             verdict = "HOLD"
         elif len(scenario_results) < self.min_scenarios or (
             overall.lower < -self.epsilon_overall <= overall.upper
@@ -236,14 +283,6 @@ class VerdictEngine:
             else:
                 required_sample_size = self.min_scenarios
 
-        cost_summary = {
-            "baseline": self._cost_summary(scenario_results, config="baseline"),
-            "candidate": self._cost_summary(scenario_results, config="candidate"),
-        }
-        latency_summary = {
-            "baseline": self._latency_summary(scenario_results, config="baseline"),
-            "candidate": self._latency_summary(scenario_results, config="candidate"),
-        }
         token_totals = {
             "baseline": self._token_totals(scenario_results, config="baseline"),
             "candidate": self._token_totals(scenario_results, config="candidate"),
@@ -269,10 +308,75 @@ class VerdictEngine:
                 "min_scenarios": self.min_scenarios,
                 "min_repetitions": self.min_repetitions,
                 "min_scenarios_per_category": self.min_scenarios_per_category,
+                "max_latency_ratio": self.max_latency_ratio,
+                "max_cost_ratio": self.max_cost_ratio,
+                "limits": limits,
             },
             blockers=blockers,
             notes=notes,
         )
+
+    @staticmethod
+    def _check_limit(
+        label: str,
+        baseline: float,
+        candidate: float,
+        limit: float | None,
+        *,
+        unit: str,
+        scale: float = 1.0,
+    ) -> dict[str, Any]:
+        """Compare candidate / baseline with an optional ratio limit.
+
+        Status is PASS or FAIL when a limit is set and can be checked, NOT_CHECKED when a
+        limit is set but there is nothing to compare (no data for either side), and
+        NO_LIMIT when no limit is set.
+        """
+
+        def shown(value: float) -> str:
+            value *= scale
+            return f"${value:.4f}" if unit == "$" else f"{value:.1f}{unit}"
+
+        ratio: float | None
+        if baseline > 0:
+            ratio = candidate / baseline
+        elif candidate > 0:
+            ratio = float("inf")
+        else:
+            ratio = None
+
+        result: dict[str, Any] = {
+            "baseline": baseline,
+            "candidate": candidate,
+            "ratio": None if ratio is None or ratio == float("inf") else ratio,
+            "limit": limit,
+            "status": "NO_LIMIT",
+            "message": "",
+        }
+        if limit is None:
+            return result
+        if ratio is None:
+            result["status"] = "NOT_CHECKED"
+            result["message"] = (
+                f"{label} limit ({limit:g}x the baseline) not checked: neither side "
+                "recorded any, so there is nothing to compare."
+            )
+            return result
+        compared = (
+            f"{shown(candidate)} vs {shown(baseline)}"
+            if ratio == float("inf")
+            else f"{ratio:.2f}x the baseline ({shown(candidate)} vs {shown(baseline)})"
+        )
+        if ratio > limit:
+            result["status"] = "FAIL"
+            result["message"] = (
+                f"{label} exceeds its limit: the candidate is at {compared}; "
+                f"the limit is {limit:g}x."
+            )
+        else:
+            result["status"] = "PASS"
+            result["message"] = f"{label} is within its limit of {limit:g}x: {compared}."
+        return result
 
     @staticmethod
     def _cost_summary(

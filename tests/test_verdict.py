@@ -175,3 +175,93 @@ def test_blockers_are_not_overwritten_by_category_processing() -> None:
     result = VerdictEngine(min_scenarios=50).evaluate(rows)
     assert result.verdict == "INCONCLUSIVE"
     assert any("sample size below minimum" in blocker for blocker in result.blockers)
+
+
+def _with_costs_and_times(
+    rows: list[ScenarioResult], *, cost: float, latency: float
+) -> list[ScenarioResult]:
+    return [
+        row.model_copy(update={"candidate_cost": cost, "candidate_latency_ms": [latency] * 3})
+        for row in rows
+    ]
+
+
+def test_no_limits_leave_the_verdict_unchanged() -> None:
+    rows = _with_costs_and_times(
+        _scenario_rows(baseline=0.90, candidate=0.90), cost=5.0, latency=1000.0
+    )
+
+    result = VerdictEngine().evaluate(rows)
+
+    assert result.verdict == "SHIP"
+    assert result.metadata["limits"]["latency"]["status"] == "NO_LIMIT"
+    assert result.metadata["limits"]["cost"]["status"] == "NO_LIMIT"
+
+
+def test_slower_candidate_over_the_limit_is_held() -> None:
+    # Baseline median 110 ms; candidate 220 ms is 2x.
+    rows = _with_costs_and_times(
+        _scenario_rows(baseline=0.90, candidate=0.90), cost=1.0, latency=220.0
+    )
+
+    result = VerdictEngine(max_latency_ratio=1.5).evaluate(rows)
+
+    assert result.verdict == "HOLD"
+    limit = result.metadata["limits"]["latency"]
+    assert limit["status"] == "FAIL"
+    assert limit["ratio"] == 2.0
+    assert any("exceeds its limit" in blocker for blocker in result.blockers)
+
+
+def test_costlier_candidate_over_the_limit_is_held() -> None:
+    rows = _with_costs_and_times(
+        _scenario_rows(baseline=0.90, candidate=0.90), cost=1.5, latency=110.0
+    )
+
+    assert VerdictEngine(max_cost_ratio=1.2).evaluate(rows).verdict == "HOLD"
+    within = VerdictEngine(max_cost_ratio=1.5).evaluate(rows)
+    assert within.verdict == "SHIP"
+    assert within.metadata["limits"]["cost"]["status"] == "PASS"
+    assert any("within its limit" in note for note in within.notes)
+
+
+def test_a_limit_below_one_requires_the_candidate_to_be_cheaper() -> None:
+    rows = _with_costs_and_times(
+        _scenario_rows(baseline=0.90, candidate=0.90), cost=0.4, latency=110.0
+    )
+
+    assert VerdictEngine(max_cost_ratio=0.5).evaluate(rows).verdict == "SHIP"
+    assert VerdictEngine(max_cost_ratio=0.3).evaluate(rows).verdict == "HOLD"
+
+
+def test_a_limit_with_no_data_on_either_side_is_noted_not_blocking() -> None:
+    rows = [
+        row.model_copy(update={"baseline_cost": 0.0, "candidate_cost": 0.0})
+        for row in _scenario_rows(baseline=0.90, candidate=0.90)
+    ]
+
+    result = VerdictEngine(max_cost_ratio=1.2).evaluate(rows)
+
+    assert result.verdict == "SHIP"
+    assert result.metadata["limits"]["cost"]["status"] == "NOT_CHECKED"
+    assert any("not checked" in note for note in result.notes)
+
+
+def test_a_paid_candidate_against_a_free_baseline_breaks_any_cost_limit() -> None:
+    rows = [
+        row.model_copy(update={"baseline_cost": 0.0})
+        for row in _scenario_rows(baseline=0.90, candidate=0.90)
+    ]
+
+    result = VerdictEngine(max_cost_ratio=10.0).evaluate(rows)
+
+    assert result.verdict == "HOLD"
+    assert result.metadata["limits"]["cost"]["status"] == "FAIL"
+    assert result.metadata["limits"]["cost"]["ratio"] is None
+
+
+def test_limits_must_be_positive() -> None:
+    import pytest
+
+    with pytest.raises(ValueError, match="max_cost_ratio"):
+        VerdictEngine(max_cost_ratio=0.0)
