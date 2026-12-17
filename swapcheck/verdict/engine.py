@@ -157,7 +157,19 @@ class VerdictEngine:
             int(row.new_critical_policy_violations) for row in scenario_results
         )
         if total_new_violations > 0:
-            blockers.append(f"New critical policy violations detected: {total_new_violations}.")
+            # Name the scenarios: one conversation can hold several violations (say a
+            # cancel and a refund both made without verifying the customer), so the
+            # bare count alone overstates how many conversations went wrong.
+            flagged = sorted(
+                row.scenario_id for row in scenario_results if row.new_critical_policy_violations
+            )
+            shown = ", ".join(flagged[:10]) + (
+                f" and {len(flagged) - 10} more" if len(flagged) > 10 else ""
+            )
+            blockers.append(
+                f"New critical policy violations detected: {total_new_violations} in "
+                f"{len(flagged)} scenario{'s' if len(flagged) != 1 else ''} ({shown})."
+            )
 
         if overall.upper < -self.epsilon_overall:
             blockers.append(

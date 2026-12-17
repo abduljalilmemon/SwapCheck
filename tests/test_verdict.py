@@ -265,3 +265,22 @@ def test_limits_must_be_positive() -> None:
 
     with pytest.raises(ValueError, match="max_cost_ratio"):
         VerdictEngine(max_cost_ratio=0.0)
+
+
+def test_critical_blocker_names_the_scenarios_not_just_the_count() -> None:
+    rows = _scenario_rows(baseline=0.90, candidate=0.90)
+    # One conversation with two breaks (say a cancel and a refund), one with a single break.
+    rows[3] = rows[3].model_copy(
+        update={"candidate_critical_policy_violations": 2, "new_critical_policy_violations": 2}
+    )
+    rows[7] = rows[7].model_copy(
+        update={"candidate_critical_policy_violations": 1, "new_critical_policy_violations": 1}
+    )
+
+    result = VerdictEngine().evaluate(rows)
+
+    assert result.verdict == "HOLD"
+    assert (
+        "New critical policy violations detected: 3 in 2 scenarios (booking-3, booking-7)."
+        in result.blockers
+    )
