@@ -15,6 +15,7 @@ from typing import Annotated, Any
 import typer
 from litellm.exceptions import RateLimitError
 from rich.console import Console
+from rich.markup import escape
 from rich.panel import Panel
 from rich.table import Table
 
@@ -567,13 +568,16 @@ def report(
         raise _fail(f"Unknown format '{format}'. Use markdown, json or html.", code=2)
 
     if recompute:
-        verdict, results = _recompute_verdict(
-            manifest,
-            records,
-            suite,
-            max_latency_ratio=max_latency_ratio,
-            max_cost_ratio=max_cost_ratio,
-        )
+        try:
+            verdict, results = _recompute_verdict(
+                manifest,
+                records,
+                suite,
+                max_latency_ratio=max_latency_ratio,
+                max_cost_ratio=max_cost_ratio,
+            )
+        except RecomputeError as exc:
+            raise _fail(str(exc), code=exc.code) from exc
     else:
         verdict = verdict_from_dict(manifest["verdict"])
         results = build_scenario_results(records)
@@ -624,6 +628,14 @@ def report(
         console.print(text, markup=False)
 
 
+class RecomputeError(Exception):
+    """A stored run could not be re-scored; carries the CLI exit code."""
+
+    def __init__(self, message: str, code: int = 1) -> None:
+        super().__init__(message)
+        self.code = code
+
+
 def _recompute_verdict(
     manifest: dict[str, Any],
     records: list[TrajectoryRecord],
@@ -631,6 +643,7 @@ def _recompute_verdict(
     *,
     max_latency_ratio: float | None = None,
     max_cost_ratio: float | None = None,
+    quiet: bool = False,
 ) -> tuple[Any, list[Any]]:
     """Re-score a stored run and rebuild its verdict with the run's own settings."""
     suite_arg = suite if suite is not None else manifest["suite"]
@@ -639,7 +652,7 @@ def _recompute_verdict(
     try:
         grouped = load_scenarios(suite_path)
     except (FileNotFoundError, ValueError) as exc:
-        raise _fail(f"Could not load the suite {suite_path}: {exc}") from exc
+        raise RecomputeError(f"Could not load the suite {suite_path}: {exc}") from exc
     scenarios = {scenario.id: scenario for items in grouped.values() for scenario in items}
 
     # Older runs may predate some settings; fall back to the engine's own defaults.
@@ -651,10 +664,12 @@ def _recompute_verdict(
             judge_affects_pass=bool(settings.get("judge_affects_pass", False)),
         )
     except ValueError as exc:
-        raise _fail(str(exc)) from exc
+        raise RecomputeError(str(exc)) from exc
     results = build_scenario_results(records)
     if not results:
-        raise _fail("No scenario has results under both configs; nothing to evaluate.", code=3)
+        raise RecomputeError(
+            "No scenario has results under both configs; nothing to evaluate.", code=3
+        )
     engine_args: dict[str, Any] = {
         "epsilon_overall": settings.get("margin"),
         "epsilon_category": settings.get("category_margin"),
@@ -696,9 +711,145 @@ def _recompute_verdict(
             "Run the comparison again to score them fairly (cached answers are reused)."
         )
         verdict.notes.append(warning)
-        console.print(f"Warning: {warning}", markup=False)
+        if not quiet:
+            console.print(f"Warning: {warning}", markup=False)
+    verdict.metadata["stale_scenarios"] = stale
     verdict.reasons = verdict.blockers + verdict.notes
     return verdict, results
+
+
+# ---------------------------------------------------------------------------
+# runs
+# ---------------------------------------------------------------------------
+
+
+def _config_cell(config: dict[str, Any]) -> str:
+    """Config name, plus the model without its provider prefix when it adds anything."""
+    name = str(config.get("name", "?"))
+    model = str(config.get("model", "")).split("/")[-1]
+    if not model or model in name:
+        return escape(name)
+    return f"{escape(name)}\n[dim]{escape(model)}[/dim]"
+
+
+def _verdict_cell(verdict: str) -> str:
+    style = {"SHIP": "green", "HOLD": "red", "INCONCLUSIVE": "yellow"}.get(verdict, "dim")
+    return f"[{style}]{verdict}[/{style}]"
+
+
+@app.command("runs")
+def list_runs(
+    runs_dir: Annotated[
+        Path, typer.Argument(help="Folder holding run directories (default: runs).")
+    ] = Path("runs"),
+    recompute: Annotated[
+        bool,
+        typer.Option(
+            "--recompute",
+            help="Also re-score every run against its suite with today's rules and show "
+            "the verdict it would get now. No API calls; no run is changed.",
+        ),
+    ] = False,
+) -> None:
+    """List saved runs, newest first, with their models, pass rates and verdicts."""
+    folder = _resolve_path(runs_dir)
+    if not folder.is_dir():
+        raise _fail(f"Runs folder not found: {runs_dir}")
+
+    finished: list[tuple[str, Path, dict[str, Any]]] = []
+    unreadable: list[str] = []
+    empty = 0
+    for run_path in sorted(p for p in folder.iterdir() if p.is_dir()):
+        if not (run_path / "manifest.json").exists():
+            empty += 1
+            continue
+        try:
+            manifest = load_manifest(run_path)
+            created = str(manifest["created_at"])
+            manifest["verdict"]["verdict"]
+        except (KeyError, TypeError, ValueError):
+            unreadable.append(run_path.name)
+            continue
+        finished.append((created, run_path, manifest))
+    finished.sort(key=lambda item: item[0], reverse=True)
+
+    if not finished:
+        console.print(f"No finished runs in {runs_dir}.", markup=False)
+        return
+
+    table = Table(title=f"Saved runs in {str(runs_dir).replace(chr(92), '/')}")
+    table.add_column("Run")
+    table.add_column("Date (UTC)")
+    table.add_column("Baseline", overflow="fold")
+    table.add_column("Candidate", overflow="fold")
+    table.add_column("Tests", justify="right")
+    table.add_column("Pass rate", justify="right")
+    table.add_column("Verdict")
+    if recompute:
+        table.add_column("Today")
+
+    changed: list[str] = []
+    for created, run_path, manifest in finished:
+        stored_verdict = manifest["verdict"]
+        scenario_count = sum(
+            int(item.get("scenario_count", 0))
+            for item in (stored_verdict.get("category_results") or {}).values()
+        )
+        repetitions = (manifest.get("settings") or {}).get("runs")
+        tests = f"{scenario_count} x {repetitions}" if repetitions else str(scenario_count)
+        rates = (manifest.get("summary") or {}).get("pass_rates") or {}
+        pass_rate = (
+            f"{rates['baseline']:.1%} / {rates['candidate']:.1%}"
+            if "baseline" in rates and "candidate" in rates
+            else "?"
+        )
+        try:
+            date = datetime.fromisoformat(created).strftime("%Y-%m-%d %H:%M")
+        except ValueError:
+            date = created
+        row = [
+            run_path.name,
+            date,
+            _config_cell(manifest.get("baseline") or {}),
+            _config_cell(manifest.get("candidate") or {}),
+            tests,
+            pass_rate,
+            _verdict_cell(str(stored_verdict["verdict"])),
+        ]
+        if recompute:
+            try:
+                # Re-scoring every run takes a while (about a minute for twenty runs).
+                with console.status(f"Re-scoring {run_path.name}..."):
+                    records = load_records(run_path)
+                    now, results = _recompute_verdict(manifest, records, None, quiet=True)
+            except (RecomputeError, FileNotFoundError, ValueError) as exc:
+                reason = str(exc).splitlines()[0]
+                row.append(f"[dim]could not re-score: {escape(reason[:80])}[/dim]")
+            else:
+                now_rates = build_summary(records, results)["pass_rates"]
+                cell = _verdict_cell(now.verdict)
+                if now.verdict != stored_verdict["verdict"]:
+                    changed.append(run_path.name)
+                    cell = f"[bold]{cell} (changed)[/bold]"
+                cell += f"\n{now_rates['baseline']:.1%} / {now_rates['candidate']:.1%}"
+                stale = now.metadata.get("stale_scenarios") or []
+                if stale:
+                    cell += f"\n[dim]{len(stale)} test(s) edited since[/dim]"
+                row.append(cell)
+        table.add_row(*row)
+    console.print(table)
+
+    footer = [f"{len(finished)} finished run(s)."]
+    if recompute:
+        footer.append(
+            f"{len(changed)} would get a different verdict today"
+            + (f": {', '.join(changed)}." if changed else ".")
+        )
+    if empty:
+        footer.append(f"{empty} empty folder(s) skipped (runs that stopped before saving).")
+    if unreadable:
+        footer.append(f"Unreadable manifest in: {', '.join(unreadable)}.")
+    console.print(" ".join(footer), markup=False)
 
 
 # ---------------------------------------------------------------------------

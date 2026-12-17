@@ -291,6 +291,13 @@ swapcheck report runs/first-real-run --recompute --output recomputed.md
 
 You can also try speed and cost limits on an old run this way, for free: add `--max-latency-ratio 1.5` or `--max-cost-ratio 1.2` to the command above.
 
+**See all your runs at once.** `swapcheck runs` lists every saved run in `runs/`, newest first: date, the two setups, how many tests, both pass rates and the verdict. Add `--recompute` to re-check them all with today's tests and rules. A "Today" column then shows the verdict each run would get now, marks the ones that changed, and notes runs whose tests were edited since. That shows at a glance which old conclusions still hold. It makes no AI calls and changes nothing; with about twenty runs it takes around a minute.
+
+```bash
+swapcheck runs               # list them
+swapcheck runs --recompute   # and re-check each with today's rules
+```
+
 ### 4. Check the AI judge against your own opinion (optional)
 
 The AI judge is only useful if it agrees with humans. SwapCheck lets you grade some conversations yourself and measures how well the judge agrees:
@@ -481,7 +488,8 @@ SwapCheck spotted exactly the group that was broken and said **HOLD**. The full 
 | Automatic tests on GitHub | ✅ Done |
 | HTML report: chart and side-by-side conversations | ✅ Done |
 | Optional speed and cost limits in the verdict | ✅ Done |
-| Dashboard for browsing many runs, database storage | ⏳ Not started |
+| List of all runs, with a re-check against today's rules (`swapcheck runs`) | ✅ Done |
+| Browser dashboard for many runs, database storage | ⏳ Not started |
 
 ## 🛣️ Known Limitations
 
@@ -491,7 +499,7 @@ SwapCheck spotted exactly the group that was broken and said **HOLD**. The full 
 - **125 tests is still a modest number**, so the likely ranges, especially per group, are still fairly wide. The test answers are written by hand from the rulebook. Please review them, because mistakes are possible.
 - **Spoken promises need the AI judge.** The rule checker only looks at actions, not at what the assistant says.
 - **Tested with Gemini only.** With a new provider, start with a small run: `--runs 1 --max-cost 1.00`.
-- **Not built yet:** a dashboard for browsing many runs (each run has its own HTML report), database storage, Docker, multiple assistants working together.
+- **Not built yet:** a browser dashboard for many runs (`swapcheck runs` lists them in the terminal, and each run has its own HTML report), database storage, Docker, multiple assistants working together.
 
 ---
 

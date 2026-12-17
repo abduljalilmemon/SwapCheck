@@ -813,3 +813,61 @@ def test_rate_limit_exhaustion_gives_a_friendly_resume_message(
     assert "GenerateRequestsPerDay" in output  # the provider's reason is shown
     assert "AIzaSyFAKE" not in output  # but never a key
     assert "Traceback" not in result.output
+
+
+# ---------------------------------------------------------------------------
+# runs
+# ---------------------------------------------------------------------------
+
+
+def _runs_folder(tmp_path: Path, identical_run: Path, degraded_run: Path) -> Path:
+    import shutil
+
+    folder = tmp_path / "runs"
+    shutil.copytree(identical_run, folder / "same")
+    shutil.copytree(degraded_run, folder / "worse")
+    (folder / "stopped").mkdir()
+    broken = folder / "broken"
+    broken.mkdir()
+    (broken / "manifest.json").write_text("{}", encoding="utf-8")
+    return folder
+
+
+def test_runs_lists_saved_runs_with_their_verdicts(
+    identical_run: Path, degraded_run: Path, tmp_path: Path
+) -> None:
+    folder = _runs_folder(tmp_path, identical_run, degraded_run)
+
+    result = runner.invoke(app, ["runs", str(folder)])
+
+    assert result.exit_code == 0, result.output
+    assert "same" in result.output and "worse" in result.output
+    assert "SHIP" in result.output and "HOLD" in result.output
+    assert "Today" not in result.output
+    assert "2 finished run(s)." in result.output
+    assert "1 empty folder(s) skipped" in result.output
+    assert "Unreadable manifest in: broken." in result.output
+
+
+def test_runs_recompute_flags_a_verdict_that_changed(
+    identical_run: Path, degraded_run: Path, tmp_path: Path
+) -> None:
+    folder = _runs_folder(tmp_path, identical_run, degraded_run)
+    # Pretend the "same" run was once judged differently; re-scoring gives SHIP again.
+    manifest_path = folder / "same" / "manifest.json"
+    manifest = json.loads(manifest_path.read_text(encoding="utf-8"))
+    manifest["verdict"]["verdict"] = "INCONCLUSIVE"
+    manifest_path.write_text(json.dumps(manifest), encoding="utf-8")
+    before = _snapshot(folder)
+
+    result = runner.invoke(app, ["runs", str(folder), "--recompute"])
+
+    assert result.exit_code == 0, result.output
+    assert "1 would get a different verdict today: same." in result.output
+    # Read-only: nothing in the runs folder changes.
+    assert _snapshot(folder) == before
+
+
+def test_runs_errors_for_a_missing_folder(tmp_path: Path) -> None:
+    result = runner.invoke(app, ["runs", str(tmp_path / "nope")])
+    assert result.exit_code == 1
