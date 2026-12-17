@@ -126,6 +126,26 @@ def render_markdown_report(
         f"{tokens['candidate']['completion_tokens']:,} |"
     )
 
+    limits = verdict.metadata.get("limits") or {}
+    checked = [
+        (label, limits[key])
+        for key, label in (("latency", "Median time"), ("cost", "Total cost"))
+        if key in limits and limits[key].get("limit") is not None
+    ]
+    if checked:
+        lines.extend(["", "### Speed and cost limits", ""])
+        lines.append("| Measure | Candidate / baseline | Limit | Result |")
+        lines.append("| --- | ---: | ---: | --- |")
+        for label, limit_item in checked:
+            ratio = limit_item.get("ratio")
+            ratio_text = "n/a" if ratio is None else f"{ratio:.2f}x"
+            if ratio is None and limit_item.get("status") == "FAIL":
+                ratio_text = "baseline was 0"
+            outcome = {"PASS": "Within limit", "FAIL": "**Over limit**"}.get(
+                str(limit_item.get("status")), "Not checked (no data)"
+            )
+            lines.append(f"| {label} | {ratio_text} | {limit_item['limit']:g}x | {outcome} |")
+
     if summary and summary.get("worst_failures"):
         lines.extend(["", "### Worst failing candidate trajectories", ""])
         for item in summary["worst_failures"]:

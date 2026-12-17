@@ -424,6 +424,77 @@ def test_report_recompute_refuses_a_suite_missing_run_scenarios(
     assert removed_id in result.output
 
 
+def test_report_recompute_applies_a_cost_limit(identical_run: Path, tmp_path: Path) -> None:
+    # Both sides cost the same, so a 1x limit holds and a 0.5x limit does not.
+    within = tmp_path / "within.md"
+    result = runner.invoke(
+        app,
+        [
+            "report",
+            str(identical_run),
+            "--recompute",
+            "--max-cost-ratio",
+            "1",
+            "--output",
+            str(within),
+        ],
+    )
+    assert result.exit_code == 0, result.output
+    text = within.read_text(encoding="utf-8")
+    assert "## Verdict: SHIP" in text
+    assert "### Speed and cost limits" in text
+    assert "Within limit" in text
+
+    over = tmp_path / "over.html"
+    result = runner.invoke(
+        app,
+        [
+            "report",
+            str(identical_run),
+            "--recompute",
+            "--max-cost-ratio",
+            "0.5",
+            "--format",
+            "html",
+            "--output",
+            str(over),
+        ],
+    )
+    assert result.exit_code == 0, result.output
+    page = over.read_text(encoding="utf-8")
+    assert "HOLD" in page
+    assert "over the 0.5&times; limit" in page
+
+
+def test_report_recompute_uses_the_limit_saved_with_the_run(
+    identical_run: Path, tmp_path: Path
+) -> None:
+    import json
+    import shutil
+
+    copy = tmp_path / "run"
+    shutil.copytree(identical_run, copy)
+    manifest_path = copy / "manifest.json"
+    manifest = json.loads(manifest_path.read_text(encoding="utf-8"))
+    manifest["settings"]["max_cost_ratio"] = 0.5
+    manifest_path.write_text(json.dumps(manifest), encoding="utf-8")
+    target = tmp_path / "out.md"
+
+    result = runner.invoke(app, ["report", str(copy), "--recompute", "--output", str(target)])
+
+    assert result.exit_code == 0, result.output
+    assert "## Verdict: HOLD" in target.read_text(encoding="utf-8")
+
+
+def test_report_limits_require_recompute_and_a_positive_value(identical_run: Path) -> None:
+    alone = runner.invoke(app, ["report", str(identical_run), "--max-latency-ratio", "1.5"])
+    assert alone.exit_code == 2
+    zero = runner.invoke(
+        app, ["report", str(identical_run), "--recompute", "--max-cost-ratio", "0"]
+    )
+    assert zero.exit_code == 2
+
+
 def test_report_suite_requires_recompute(identical_run: Path) -> None:
     result = runner.invoke(app, ["report", str(identical_run), "--suite", SUITE])
     assert result.exit_code == 2

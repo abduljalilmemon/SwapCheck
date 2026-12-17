@@ -158,6 +158,33 @@ def _refuse_same_model(judge: ModelConfig, others: dict[str, ModelConfig]) -> No
             )
 
 
+MaxLatencyRatio = Annotated[
+    float | None,
+    typer.Option(
+        "--max-latency-ratio",
+        help=(
+            "HOLD if the candidate's median time per conversation is more than this many "
+            "times the baseline's (for example 1.5). Default: no limit."
+        ),
+    ),
+]
+MaxCostRatio = Annotated[
+    float | None,
+    typer.Option(
+        "--max-cost-ratio",
+        help=(
+            "HOLD if the candidate's total cost is more than this many times the "
+            "baseline's (for example 1.2). Default: no limit."
+        ),
+    ),
+]
+
+
+def _check_ratio_limits(*limits: float | None) -> None:
+    if any(limit is not None and limit <= 0 for limit in limits):
+        raise _fail("--max-latency-ratio and --max-cost-ratio must be greater than 0.", code=2)
+
+
 @app.command()
 def run(
     baseline: Annotated[Path, typer.Option("--baseline", help="Baseline model config (YAML).")],
@@ -205,6 +232,8 @@ def run(
             help="USD budget, applied separately to the baseline run, the candidate run and the judge.",
         ),
     ] = None,
+    max_latency_ratio: MaxLatencyRatio = None,
+    max_cost_ratio: MaxCostRatio = None,
     concurrency: Annotated[int, typer.Option("--concurrency", min=1)] = 4,
     judge_affects_pass: Annotated[
         bool,
@@ -241,6 +270,7 @@ def run(
         raise _fail("--fail-on must be one of: never, hold, not-ship.", code=2)
     if judge_affects_pass and judge is None:
         raise _fail("--judge-affects-pass requires --judge.", code=2)
+    _check_ratio_limits(max_latency_ratio, max_cost_ratio)
 
     try:
         baseline_config = load_model_config(_resolve_path(baseline))
@@ -383,6 +413,8 @@ def run(
         min_repetitions=min_repetitions,
         bootstrap_resamples=bootstrap_resamples,
         seed=seed,
+        max_latency_ratio=max_latency_ratio,
+        max_cost_ratio=max_cost_ratio,
     ).evaluate(results)
 
     metrics = judge_metrics(records)
@@ -400,6 +432,8 @@ def run(
         "bootstrap_resamples": bootstrap_resamples,
         "seed": seed,
         "max_cost": max_cost,
+        "max_latency_ratio": max_latency_ratio,
+        "max_cost_ratio": max_cost_ratio,
         "concurrency": concurrency,
         "judge_affects_pass": judge_affects_pass,
         "cache": not no_cache,
@@ -511,6 +545,8 @@ def report(
             "--suite", help="With --recompute: suite to score against (default: the run's)."
         ),
     ] = None,
+    max_latency_ratio: MaxLatencyRatio = None,
+    max_cost_ratio: MaxCostRatio = None,
 ) -> None:
     """Render the full report from a stored run directory."""
     run_path = _resolve_path(run_dir)
@@ -521,11 +557,23 @@ def report(
         raise _fail(str(exc)) from exc
     if suite is not None and not recompute:
         raise _fail("--suite only applies together with --recompute.", code=2)
+    if (max_latency_ratio is not None or max_cost_ratio is not None) and not recompute:
+        raise _fail(
+            "--max-latency-ratio and --max-cost-ratio only apply together with --recompute.",
+            code=2,
+        )
+    _check_ratio_limits(max_latency_ratio, max_cost_ratio)
     if format.lower() not in {"markdown", "json", "html"}:
         raise _fail(f"Unknown format '{format}'. Use markdown, json or html.", code=2)
 
     if recompute:
-        verdict, results = _recompute_verdict(manifest, records, suite)
+        verdict, results = _recompute_verdict(
+            manifest,
+            records,
+            suite,
+            max_latency_ratio=max_latency_ratio,
+            max_cost_ratio=max_cost_ratio,
+        )
     else:
         verdict = verdict_from_dict(manifest["verdict"])
         results = build_scenario_results(records)
@@ -577,7 +625,12 @@ def report(
 
 
 def _recompute_verdict(
-    manifest: dict[str, Any], records: list[TrajectoryRecord], suite: Path | None
+    manifest: dict[str, Any],
+    records: list[TrajectoryRecord],
+    suite: Path | None,
+    *,
+    max_latency_ratio: float | None = None,
+    max_cost_ratio: float | None = None,
 ) -> tuple[Any, list[Any]]:
     """Re-score a stored run and rebuild its verdict with the run's own settings."""
     suite_arg = suite if suite is not None else manifest["suite"]
@@ -602,7 +655,7 @@ def _recompute_verdict(
     results = build_scenario_results(records)
     if not results:
         raise _fail("No scenario has results under both configs; nothing to evaluate.", code=3)
-    engine_args = {
+    engine_args: dict[str, Any] = {
         "epsilon_overall": settings.get("margin"),
         "epsilon_category": settings.get("category_margin"),
         "min_scenarios": settings.get("min_scenarios"),
@@ -610,6 +663,13 @@ def _recompute_verdict(
         "min_repetitions": settings.get("min_repetitions"),
         "bootstrap_resamples": settings.get("bootstrap_resamples"),
         "seed": settings.get("seed"),
+        # A limit given now replaces the one the run was made with.
+        "max_latency_ratio": max_latency_ratio
+        if max_latency_ratio is not None
+        else settings.get("max_latency_ratio"),
+        "max_cost_ratio": max_cost_ratio
+        if max_cost_ratio is not None
+        else settings.get("max_cost_ratio"),
     }
     verdict = VerdictEngine(
         **{name: value for name, value in engine_args.items() if value is not None}
